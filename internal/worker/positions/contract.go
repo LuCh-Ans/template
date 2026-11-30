@@ -12,7 +12,7 @@ import (
 //go:generate go tool mockgen -source=contract.go -destination=mocks_test.go -package=positions
 
 type staleTripRepository interface {
-	ListStaleTrips(ctx context.Context, staleAfter time.Duration) ([]domain.StaleTrip, error)
+	ListStaleTrips(ctx context.Context, staleAfter time.Duration, limit int, after *domain.StaleTripCursor) ([]domain.StaleTrip, error)
 }
 
 // Реализация гейтвея сопоставляет аргументы HTTP-контракту Push Service:

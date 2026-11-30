@@ -58,11 +58,12 @@ func TestPositionConfig(t *testing.T) {
 		staleAfter     = "POSITION_STALE_AFTER"
 		workers        = "POSITION_WORKERS"
 		queueSize      = "POSITION_QUEUE_SIZE"
+		batchSize      = "POSITION_SCAN_BATCH_SIZE"
 		requestTimeout = "PUSH_REQUEST_TIMEOUT"
 		pushURL        = "PUSH_HTTP_URL"
 	)
 
-	for _, key := range []string{checkInterval, staleAfter, workers, queueSize, requestTimeout} {
+	for _, key := range []string{checkInterval, staleAfter, workers, queueSize, batchSize, requestTimeout} {
 		t.Setenv(key, "")
 	}
 
@@ -71,7 +72,7 @@ func TestPositionConfig(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := config.PositionsConfig{CheckInterval: 30 * time.Second, StaleAfter: time.Minute, Workers: 4, QueueSize: 100}
+		want := config.PositionsConfig{CheckInterval: 30 * time.Second, StaleAfter: time.Minute, Workers: 4, QueueSize: 100, ScanBatchSize: 100}
 		if cfg.Positions != want || cfg.Push.RequestTimeout != time.Second {
 			t.Fatalf("unexpected defaults: %+v, %+v", cfg.Positions, cfg.Push)
 		}
@@ -82,13 +83,14 @@ func TestPositionConfig(t *testing.T) {
 		t.Setenv(staleAfter, "10s")
 		t.Setenv(workers, "2")
 		t.Setenv(queueSize, "8")
+		t.Setenv(batchSize, "25")
 		t.Setenv(requestTimeout, "250ms")
 		t.Setenv(pushURL, "https://push.example")
 		cfg, err := config.Load()
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantPositions := config.PositionsConfig{CheckInterval: 5 * time.Second, StaleAfter: 10 * time.Second, Workers: 2, QueueSize: 8}
+		wantPositions := config.PositionsConfig{CheckInterval: 5 * time.Second, StaleAfter: 10 * time.Second, Workers: 2, QueueSize: 8, ScanBatchSize: 25}
 		wantPush := config.PushConfig{HTTPURL: "https://push.example", RequestTimeout: 250 * time.Millisecond}
 		if cfg.Positions != wantPositions || cfg.Push != wantPush {
 			t.Fatalf("unexpected overrides: %+v, %+v", cfg.Positions, cfg.Push)
@@ -100,6 +102,10 @@ func TestPositionConfig(t *testing.T) {
 		{staleAfter, "bad"},
 		{workers, "0"},
 		{queueSize, "-1"},
+		{batchSize, "0"},
+		{batchSize, "-1"},
+		{batchSize, "bad"},
+		{batchSize, "2147483648"},
 		{requestTimeout, "-1s"},
 		{pushURL, ""},
 		{pushURL, "localhost:8090"},

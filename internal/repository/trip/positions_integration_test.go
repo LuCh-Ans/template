@@ -45,7 +45,7 @@ func TestSavePosition(t *testing.T) {
 		RecordedAt: latest,
 	}
 	for _, at := range []time.Time{latest, latest.Add(-time.Second)} {
-		if result := queue.TryEnqueue(stale, trace.SpanContext{}); result != positions.Queued {
+		if result, evicted := queue.TryEnqueue(stale, trace.SpanContext{}); result != positions.Queued || evicted != nil {
 			t.Fatalf("previous successful save did not cancel waiting task: %s", result)
 		}
 		position.RecordedAt = at
@@ -55,7 +55,7 @@ func TestSavePosition(t *testing.T) {
 			t.Fatalf("SavePosition = %+v, %v", saved, err)
 		}
 	}
-	if result := queue.TryEnqueue(stale, trace.SpanContext{}); result != positions.Queued {
+	if result, evicted := queue.TryEnqueue(stale, trace.SpanContext{}); result != positions.Queued || evicted != nil {
 		t.Fatalf("successful save did not cancel waiting task: %s", result)
 	}
 
@@ -70,7 +70,7 @@ func TestSavePosition(t *testing.T) {
 	if _, err := useCase.SavePosition(ctx, rejected); !errors.As(err, &pgErr) || pgErr.Code != "23514" {
 		t.Fatalf("expected INSERT check violation, got %v", err)
 	}
-	if result := queue.TryEnqueue(stale, trace.SpanContext{}); result != positions.Duplicate {
+	if result, evicted := queue.TryEnqueue(stale, trace.SpanContext{}); result != positions.Duplicate || evicted != nil {
 		t.Fatalf("failed save cancelled waiting task: %s", result)
 	}
 

@@ -22,6 +22,8 @@ import (
 	domain "github.com/LuCh-Ans/template/internal/domain/trip"
 )
 
+const testBatchSize = 100
+
 type scannerHarness struct {
 	repo   *MockstaleTripRepository
 	queue  *Queue
@@ -43,6 +45,11 @@ func waitSignal(t *testing.T, ch <-chan struct{}) {
 
 func newScannerHarness(t *testing.T, size int) *scannerHarness {
 	t.Helper()
+	return newScannerHarnessWithBatch(t, size, testBatchSize)
+}
+
+func newScannerHarnessWithBatch(t *testing.T, size, batchSize int) *scannerHarness {
+	t.Helper()
 	ctrl := gomock.NewController(t)
 	h := &scannerHarness{
 		repo: NewMockstaleTripRepository(ctrl), queue: newTestQueue(t, size),
@@ -54,7 +61,7 @@ func newScannerHarness(t *testing.T, size int) *scannerHarness {
 		return h.ticks
 	}).AnyTimes()
 	ticker.EXPECT().Stop()
-	scanner, err := NewScanner(h.repo, h.queue, time.Minute, slog.New(slog.NewJSONHandler(&h.logs, nil)))
+	scanner, err := NewScanner(h.repo, h.queue, time.Minute, batchSize, slog.New(slog.NewJSONHandler(&h.logs, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +94,9 @@ func collectCounters(t *testing.T, reader *sdkmetric.ManualReader) map[string]ma
 	got := make(map[string]map[string]int64)
 	for _, scope := range data.ScopeMetrics {
 		for _, instrument := range scope.Metrics {
+			if _, ok := instrument.Data.(metricdata.Histogram[int64]); ok {
+				continue
+			}
 			value, ok := instrument.Data.(metricdata.Sum[int64])
 			if !ok || !value.IsMonotonic {
 				t.Fatalf("unexpected metric: %+v", instrument)
@@ -117,28 +127,32 @@ func TestScannerResultsOverflowAndNextTick(t *testing.T) {
 	})
 	h := newScannerHarness(t, 1)
 	first, second, third := testTrip(), testTrip(), testTrip()
-	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute).
+	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute, testBatchSize, nil).
 		Return([]domain.StaleTrip{first, second, third}, nil).Times(2)
-	h.tick(t) // Три результата на полной очереди: queued, dropped, dropped.
-	h.tick(t) // duplicate, dropped, dropped: сканер продолжает проверять весь список.
+	h.tick(t) // Три результата на полной очереди: queued, dropped; на первом dropped обход завершается.
+	h.tick(t) // duplicate, dropped: новый тик снова начинается с начала выборки.
 	job, ok := h.queue.next(t.Context())
 	if !ok || job.trip != first {
 		t.Fatalf("first task = %+v, %v", job, ok)
 	}
 	h.queue.finish(job)
-	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute).Return([]domain.StaleTrip{second}, nil)
+	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute, testBatchSize, nil).Return([]domain.StaleTrip{second}, nil)
 	h.tick(t) // Ранее дропнутая поездка снова ставится на следующем тике.
 	counters := collectCounters(t, reader)
-	for result, want := range map[string]int64{"queued": 2, "duplicate": 1, "dropped": 4} {
+	for result, want := range map[string]int64{"queued": 2, "duplicate": 1, "dropped": 2} {
 		if got := counters["tripgo.stale_checks"][result]; got != want {
 			t.Errorf("stale checks %s = %d, want %d", result, got, want)
 		}
 	}
-	if got := counters["tripgo.position_requests"]["dropped"]; got != 4 {
-		t.Errorf("dropped requests = %d, want 4", got)
+	if got := counters["tripgo.position_requests"]["dropped"]; got != 2 {
+		t.Errorf("dropped requests = %d, want 2", got)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(h.logs.Bytes()))
-	for range 4 {
+	var started map[string]any
+	if err := decoder.Decode(&started); err != nil || started["level"] != "INFO" || started["msg"] != "position scanner started" {
+		t.Fatalf("scanner start log = %v, error = %v", started, err)
+	}
+	for range 2 {
 		var record map[string]any
 		if err := decoder.Decode(&record); err != nil || record["level"] != "WARN" {
 			t.Fatalf("overflow log = %v, error = %v", record, err)
@@ -154,8 +168,8 @@ func TestScannerContinuesAfterRepositoryError(t *testing.T) {
 	h := newScannerHarness(t, 1)
 	trip := testTrip()
 	gomock.InOrder(
-		h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute).Return(nil, errors.New("database unavailable")),
-		h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute).Return([]domain.StaleTrip{trip}, nil),
+		h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute, testBatchSize, nil).Return(nil, errors.New("database unavailable")),
+		h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute, testBatchSize, nil).Return([]domain.StaleTrip{trip}, nil),
 	)
 	h.tick(t)
 	h.tick(t)
@@ -173,8 +187,8 @@ func TestScannerDoesNotOverlapScans(t *testing.T) {
 	h := newScannerHarness(t, 2)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int64
-	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute).
-		DoAndReturn(func(ctx context.Context, _ time.Duration) ([]domain.StaleTrip, error) {
+	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute, testBatchSize, nil).
+		DoAndReturn(func(ctx context.Context, _ time.Duration, _ int, _ *domain.StaleTripCursor) ([]domain.StaleTrip, error) {
 			if calls.Add(1) == 1 {
 				close(entered)
 				select {
@@ -207,7 +221,7 @@ func TestScannerDoesNotOverlapScans(t *testing.T) {
 func TestScannerStopsAndKeepsQueuedTasksForDrain(t *testing.T) {
 	h := newScannerHarness(t, 1)
 	trip := testTrip()
-	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute).Return([]domain.StaleTrip{trip}, nil)
+	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute, testBatchSize, nil).Return([]domain.StaleTrip{trip}, nil)
 	h.tick(t)
 	h.cancel()
 	waitSignal(t, h.done)
@@ -224,8 +238,8 @@ func TestScannerStopsAndKeepsQueuedTasksForDrain(t *testing.T) {
 func TestScannerCancelsRepositoryCall(t *testing.T) {
 	h := newScannerHarness(t, 1)
 	entered := make(chan struct{})
-	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute).
-		DoAndReturn(func(ctx context.Context, _ time.Duration) ([]domain.StaleTrip, error) {
+	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute, testBatchSize, nil).
+		DoAndReturn(func(ctx context.Context, _ time.Duration, _ int, _ *domain.StaleTripCursor) ([]domain.StaleTrip, error) {
 			close(entered)
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -234,9 +248,7 @@ func TestScannerCancelsRepositoryCall(t *testing.T) {
 	waitSignal(t, entered)
 	h.cancel()
 	waitSignal(t, h.done)
-	if h.logs.Len() != 0 {
-		t.Fatalf("normal cancellation logged as failure: %s", h.logs.String())
-	}
+	assertLifecycleLogs(t, h.logs.Bytes(), "position scanner")
 }
 
 func TestScannerPreservesScanSpanContext(t *testing.T) {
@@ -253,8 +265,8 @@ func TestScannerPreservesScanSpanContext(t *testing.T) {
 	h := newScannerHarness(t, 1)
 	trip := testTrip()
 	var scan trace.SpanContext
-	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute).
-		DoAndReturn(func(ctx context.Context, _ time.Duration) ([]domain.StaleTrip, error) {
+	h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute, testBatchSize, nil).
+		DoAndReturn(func(ctx context.Context, _ time.Duration, _ int, _ *domain.StaleTripCursor) ([]domain.StaleTrip, error) {
 			scan = trace.SpanContextFromContext(ctx)
 			return []domain.StaleTrip{trip}, nil
 		})
@@ -278,7 +290,7 @@ func TestScannerClosedTicker(t *testing.T) {
 
 func TestScannerRejectsInvalidInterval(t *testing.T) {
 	for _, staleAfter := range []time.Duration{0, -time.Second} {
-		if _, err := NewScanner(nil, newTestQueue(t, 1), staleAfter, slog.New(slog.DiscardHandler)); err == nil {
+		if _, err := NewScanner(nil, newTestQueue(t, 1), staleAfter, testBatchSize, slog.New(slog.DiscardHandler)); err == nil {
 			t.Fatalf("stale interval %s accepted", staleAfter)
 		}
 	}

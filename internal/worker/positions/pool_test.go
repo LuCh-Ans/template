@@ -88,15 +88,15 @@ func TestPoolLimitsParallelismAndDrainsQueue(t *testing.T) {
 		pool := newTestPool(t, queue, push, workers, time.Minute, quietLogger())
 		run := startTestPool(t, pool)
 		synctest.Wait()
-		if active.Load() != workers || calls.Load() != workers || len(queue.tasks) != total-workers {
-			t.Fatalf("before release: active=%d, calls=%d, buffered=%d", active.Load(), calls.Load(), len(queue.tasks))
+		if active.Load() != workers || calls.Load() != workers || queue.Len() != total-workers {
+			t.Fatalf("before release: active=%d, calls=%d, buffered=%d", active.Load(), calls.Load(), queue.Len())
 		}
 		close(release)
 		<-run.done
 		if run.err != nil || calls.Load() != total || maximum.Load() != workers || active.Load() != 0 {
 			t.Fatalf("after drain: error=%v, calls=%d, max=%d, active=%d", run.err, calls.Load(), maximum.Load(), active.Load())
 		}
-		if len(queue.pending) != 0 || len(queue.tasks) != 0 {
+		if len(queue.pending) != 0 || queue.Len() != 0 {
 			t.Fatal("queue not drained")
 		}
 	})
@@ -169,7 +169,8 @@ func TestPoolContinuesAfterPushErrorWithoutRetry(t *testing.T) {
 		if err := pool.Run(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Count(logs.Bytes(), []byte(`"level":"ERROR"`)) != 1 ||
+		if bytes.Count(logs.Bytes(), []byte(`"level":"WARN"`)) != 1 ||
+			bytes.Contains(logs.Bytes(), []byte(`"level":"ERROR"`)) ||
 			!bytes.Contains(logs.Bytes(), []byte(`"request_id":`)) {
 			t.Fatalf("push failure log = %s", logs.String())
 		}
@@ -183,7 +184,7 @@ func TestPoolDeduplicatesInFlightAndRepeatsOnlyOnNextTick(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newScannerHarness(t, 1)
 		trip := testTrip()
-		h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute).Return([]domain.StaleTrip{trip}, nil).Times(3)
+		h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute, testBatchSize, nil).Return([]domain.StaleTrip{trip}, nil).Times(3)
 		push := NewMockpositionRequester(gomock.NewController(t))
 		release := make(chan struct{})
 		var requests []string
@@ -203,7 +204,7 @@ func TestPoolDeduplicatesInFlightAndRepeatsOnlyOnNextTick(t *testing.T) {
 		synctest.Wait()
 		h.tick(t) // Первая задача ещё выполняется: дубликат не должен дойти до Push.
 		synctest.Wait()
-		if len(requests) != 1 || len(h.queue.tasks) != 0 {
+		if len(requests) != 1 || h.queue.Len() != 0 {
 			t.Fatal("duplicate sent while first request was in flight")
 		}
 		close(release)
@@ -301,7 +302,7 @@ func TestPoolShutdownBudgetCancelsPushAndLeavesUnstartedTasks(t *testing.T) {
 		if err := pool.Run(ctx); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 2*time.Second {
 			t.Fatalf("shutdown error=%v, elapsed=%s", err, time.Since(start))
 		}
-		if len(queue.tasks) != 1 || len(queue.pending) != 1 {
+		if queue.Len() != 1 || len(queue.pending) != 1 {
 			t.Fatal("worker started another task after shutdown deadline")
 		}
 	})
@@ -354,7 +355,7 @@ func TestPoolDrainsAfterScannerStops(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newScannerHarness(t, 3)
 		first, second, third := testTrip(), testTrip(), testTrip()
-		h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute).
+		h.repo.EXPECT().ListStaleTrips(gomock.Any(), time.Minute, testBatchSize, nil).
 			Return([]domain.StaleTrip{first, second, third}, nil)
 		push := NewMockpositionRequester(gomock.NewController(t))
 		release := make(chan struct{})
@@ -377,7 +378,7 @@ func TestPoolDrainsAfterScannerStops(t *testing.T) {
 		h.cancel()
 		<-h.done
 		synctest.Wait()
-		if len(h.queue.tasks) != 2 || pool.active.Load() != 1 {
+		if h.queue.Len() != 2 || pool.active.Load() != 1 {
 			t.Fatal("scanner shutdown lost work")
 		}
 		select {

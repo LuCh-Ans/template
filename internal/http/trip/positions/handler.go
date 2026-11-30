@@ -1,14 +1,11 @@
 package positions
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"time"
-
-	"github.com/google/uuid"
 
 	domain "github.com/LuCh-Ans/template/internal/domain/trip"
 	api "github.com/LuCh-Ans/template/internal/generated"
@@ -16,14 +13,6 @@ import (
 )
 
 const maxBodyBytes = 1 << 20
-
-type positionSaver interface {
-	SavePosition(ctx context.Context, position domain.Position) (domain.Position, error)
-}
-
-type positionLister interface {
-	ListPositions(ctx context.Context, id uuid.UUID) ([]domain.Position, error)
-}
 
 type Handler struct {
 	saver     positionSaver

@@ -89,7 +89,7 @@ func TestPoolMetrics(t *testing.T) {
 		pool := newTestPool(t, queue, push, 1, time.Minute, quietLogger())
 		run := startTestPool(t, pool)
 		synctest.Wait()
-		assertPoolGauges(t, readPoolMetrics(t, reader), 2, 1)
+		assertPoolGauges(t, readPoolMetrics(t, reader), 1, 1)
 		close(release)
 		<-run.done
 		if run.err != nil {
@@ -150,7 +150,7 @@ func TestPoolSpanLinksToScanAndReleasesTaskContext(t *testing.T) {
 		scanCtx, scan := provider.Tracer("test").Start(t.Context(), "positions.scan")
 		queue := newTestQueue(t, 1)
 		trip := testTrip()
-		if result := queue.TryEnqueue(trip, scan.SpanContext()); result != Queued {
+		if result, evicted := queue.TryEnqueue(trip, scan.SpanContext()); result != Queued || evicted != nil {
 			t.Fatal(result)
 		}
 		scan.End() // Обработка переживает спан проверки.

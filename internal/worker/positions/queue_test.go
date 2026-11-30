@@ -34,17 +34,17 @@ func testTrip() domain.StaleTrip {
 
 func assertEnqueue(t *testing.T, q *Queue, trip domain.StaleTrip, want EnqueueResult) {
 	t.Helper()
-	if got := q.TryEnqueue(trip, trace.SpanContext{}); got != want {
+	if got, evicted := q.TryEnqueue(trip, trace.SpanContext{}); got != want || evicted != nil {
 		t.Fatalf("enqueue = %s, want %s", got, want)
 	}
 }
 
-func TestQueueFIFOAndInFlightDeduplication(t *testing.T) {
+func TestQueueEqualActivityKeepsFIFOAndInFlightDeduplication(t *testing.T) {
 	q := newTestQueue(t, 2)
 	defer q.Close()
 	first, second := testTrip(), testTrip()
 	scan := trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{1}, SpanID: trace.SpanID{2}})
-	if got := q.TryEnqueue(first, scan); got != Queued {
+	if got, evicted := q.TryEnqueue(first, scan); got != Queued || evicted != nil {
 		t.Fatal(got)
 	}
 	assertEnqueue(t, q, second, Queued)
@@ -82,7 +82,7 @@ func TestQueueCancellationDoesNotAffectReplacement(t *testing.T) {
 	replacement := trip
 	replacement.DriverID = uuid.New()
 	assertEnqueue(t, q, replacement, Queued)
-	q.finish(old) // Старая отменённая задача не может удалить новую запись.
+	q.finish(old) // Старая задача не может удалить новую запись.
 	assertEnqueue(t, q, replacement, Duplicate)
 	q.Close()
 	job, ok := q.next(t.Context())
@@ -109,12 +109,13 @@ func TestQueueOverflowDoesNotReserveTrip(t *testing.T) {
 	assertEnqueue(t, q, dropped, Queued)
 }
 
-func TestQueueCanceledTasksStillOccupyChannel(t *testing.T) {
+func TestQueueCancellationImmediatelyFreesCapacity(t *testing.T) {
 	q := newTestQueue(t, 1)
 	trip := testTrip()
 	assertEnqueue(t, q, trip, Queued)
 	q.Cancel(trip.ID)
-	assertEnqueue(t, q, trip, Dropped)
+	assertEnqueue(t, q, trip, Queued)
+	q.Cancel(trip.ID)
 	q.Close()
 	if _, ok := q.next(t.Context()); ok {
 		t.Fatal("cancelled task was returned")
@@ -139,7 +140,8 @@ func TestQueueConcurrentDeduplication(t *testing.T) {
 	var producers sync.WaitGroup
 	for range 32 {
 		producers.Go(func() {
-			switch q.TryEnqueue(trip, trace.SpanContext{}) {
+			result, _ := q.TryEnqueue(trip, trace.SpanContext{})
+			switch result {
 			case Queued:
 				queued.Add(1)
 			case Duplicate:
@@ -150,8 +152,8 @@ func TestQueueConcurrentDeduplication(t *testing.T) {
 		})
 	}
 	producers.Wait()
-	if queued.Load() != 1 || duplicates.Load() != 31 || len(q.tasks) != 1 {
-		t.Fatalf("queued=%d, duplicates=%d, buffered=%d", queued.Load(), duplicates.Load(), len(q.tasks))
+	if queued.Load() != 1 || duplicates.Load() != 31 || q.Len() != 1 {
+		t.Fatalf("queued=%d, duplicates=%d, buffered=%d", queued.Load(), duplicates.Load(), q.Len())
 	}
 }
 

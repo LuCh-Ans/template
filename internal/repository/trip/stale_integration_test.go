@@ -39,7 +39,7 @@ func TestListStaleTrips(t *testing.T) {
 			}
 		}
 
-		got, err := store.repo.ListStaleTrips(ctx, time.Minute)
+		got, err := store.repo.ListStaleTrips(ctx, time.Minute, 100, nil)
 		if err != nil {
 			return err
 		}

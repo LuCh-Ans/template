@@ -1,0 +1,22 @@
+Батчи: 6000 активных поездок без координат; LIMIT 100; курсор — последний ключ первой порции.
+Настройки планировщика не менялись. SQL взят из internal/repository/trip/stale.go.
+
+PREPARE stale_batch(interval,timestamptz,uuid,integer) AS SELECT id, driver_id, COALESCE(last_position_at, started_at) AS last_activity
+	FROM trips
+	WHERE status = 'active'
+	  AND COALESCE(last_position_at, started_at) < now() - $1::interval
+
+	  AND (COALESCE(last_position_at, started_at), id) > ($2::timestamptz, $3::uuid)
+	ORDER BY last_activity ASC, id ASC
+	LIMIT $4;
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE stale_batch('60 seconds','2026-11-30T19:41:52.865585+00:00','0459577c-eef0-4c15-b64c-018230a6aaad',100);
+
+Limit  (cost=0.29..37.07 rows=100 width=40) (actual time=0.021..0.183 rows=100 loops=1)
+  Buffers: shared hit=101
+  ->  Index Scan using trips_active_position_age_idx on trips  (cost=0.29..245.63 rows=667 width=40) (actual time=0.020..0.176 rows=100 loops=1)
+        Index Cond: ((COALESCE(last_position_at, started_at) < (now() - '00:01:00'::interval)) AND (ROW(COALESCE(last_position_at, started_at), id) > ROW('2026-11-30 19:41:52.865585+00'::timestamp with time zone, '0459577c-eef0-4c15-b64c-018230a6aaad'::uuid)))
+        Buffers: shared hit=101
+Planning:
+  Buffers: shared hit=162
+Planning Time: 0.589 ms
+Execution Time: 0.225 ms

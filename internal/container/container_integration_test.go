@@ -123,7 +123,7 @@ func TestContainerPositionsPipelineAndShutdown(t *testing.T) {
 		HTTP:            config.HTTPConfig{Addr: "127.0.0.1:0", ReadTimeout: time.Second, ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second},
 		DB:              config.DBConfig{URL: database, MaxConns: 4, ConnectTimeout: time.Second, QueryTimeout: time.Second, MaxConnLifetime: time.Hour},
 		Telemetry:       config.TelemetryConfig{ServiceName: "trip-service", ServiceVersion: "test", Endpoint: collector.URL, Protocol: "http/protobuf", ExportTimeout: time.Second, BatchTimeout: time.Second},
-		Positions:       config.PositionsConfig{Workers: 1, QueueSize: 4, CheckInterval: 10 * time.Millisecond, StaleAfter: time.Hour},
+		Positions:       config.PositionsConfig{Workers: 1, QueueSize: 4, ScanBatchSize: 100, CheckInterval: 10 * time.Millisecond, StaleAfter: time.Hour},
 		Push:            config.PushConfig{HTTPURL: pushServer.URL, RequestTimeout: 5 * time.Second},
 		ShutdownTimeout: 5 * time.Second, IdempotencyTTL: time.Hour,
 	}

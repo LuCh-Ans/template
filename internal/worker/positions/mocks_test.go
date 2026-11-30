@@ -44,18 +44,18 @@ func (m *MockstaleTripRepository) EXPECT() *MockstaleTripRepositoryMockRecorder 
 }
 
 // ListStaleTrips mocks base method.
-func (m *MockstaleTripRepository) ListStaleTrips(ctx context.Context, staleAfter time.Duration) ([]trip.StaleTrip, error) {
+func (m *MockstaleTripRepository) ListStaleTrips(ctx context.Context, staleAfter time.Duration, limit int, after *trip.StaleTripCursor) ([]trip.StaleTrip, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListStaleTrips", ctx, staleAfter)
+	ret := m.ctrl.Call(m, "ListStaleTrips", ctx, staleAfter, limit, after)
 	ret0, _ := ret[0].([]trip.StaleTrip)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ListStaleTrips indicates an expected call of ListStaleTrips.
-func (mr *MockstaleTripRepositoryMockRecorder) ListStaleTrips(ctx, staleAfter any) *gomock.Call {
+func (mr *MockstaleTripRepositoryMockRecorder) ListStaleTrips(ctx, staleAfter, limit, after any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListStaleTrips", reflect.TypeOf((*MockstaleTripRepository)(nil).ListStaleTrips), ctx, staleAfter)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListStaleTrips", reflect.TypeOf((*MockstaleTripRepository)(nil).ListStaleTrips), ctx, staleAfter, limit, after)
 }
 
 // MockpositionRequester is a mock of positionRequester interface.

@@ -41,9 +41,8 @@ func newPoolMetrics(queue *Queue, active *atomic.Int64) (*poolMetrics, error) {
 		return nil, fmt.Errorf("create active position workers gauge: %w", err)
 	}
 	registration, err := meter.RegisterCallback(func(_ context.Context, observer metric.Observer) error {
-		// Отменённые задачи занимают буфер до чтения, поэтому считаем физический
-		// размер канала: именно он определяет, влезет ли следующая постановка.
-		observer.ObserveInt64(size, int64(len(queue.tasks)))
+		// Считаем ожидающие задачи под тем же mutex, что и изменения очереди.
+		observer.ObserveInt64(size, int64(queue.Len()))
 		observer.ObserveInt64(busy, active.Load())
 		return nil
 	}, size, busy)

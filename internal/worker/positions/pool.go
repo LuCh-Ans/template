@@ -58,6 +58,8 @@ func (p *Pool) Run(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	p.logger.InfoContext(ctx, "position worker pool started", "workers", p.workers)
+	defer p.logger.InfoContext(ctx, "position worker pool stopped", "workers", p.workers)
 	var workers sync.WaitGroup
 	for range p.workers {
 		workers.Go(func() {
@@ -105,7 +107,7 @@ func (p *Pool) process(ctx context.Context, job *task) {
 		result = requestError
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "request position")
-		p.logger.ErrorContext(ctx, "request position failed", "trip_id", job.trip.ID, "request_id", requestID, "error", err)
+		p.logger.WarnContext(ctx, "request position failed", "trip_id", job.trip.ID, "request_id", requestID, "error", err)
 	}
 	p.metrics.record(ctx, result, duration)
 }

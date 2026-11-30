@@ -127,7 +127,7 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 		return nil, fmt.Errorf("initialize position worker pool: %w", err)
 	}
 	app.positionPool = positionPool
-	positionScanner, err := positions.NewScanner(tripRepo, positionQueue, cfg.Positions.StaleAfter, logger)
+	positionScanner, err := positions.NewScanner(tripRepo, positionQueue, cfg.Positions.StaleAfter, cfg.Positions.ScanBatchSize, logger)
 	if err != nil {
 		return nil, fmt.Errorf("initialize position scanner: %w", err)
 	}

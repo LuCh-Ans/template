@@ -16,14 +16,32 @@ const listStaleTripsSQL = `
 	FROM trips
 	WHERE status = 'active'
 	  AND COALESCE(last_position_at, started_at) < now() - $1::interval
-	ORDER BY last_activity ASC, id ASC`
+`
 
-func (r *TripRepository) ListStaleTrips(ctx context.Context, staleAfter time.Duration) ([]domain.StaleTrip, error) {
+const firstStaleBatchSQL = listStaleTripsSQL + `
+	ORDER BY last_activity ASC, id ASC
+	LIMIT $2`
+
+const nextStaleBatchSQL = listStaleTripsSQL + `
+	  AND (COALESCE(last_position_at, started_at), id) > ($2::timestamptz, $3::uuid)
+	ORDER BY last_activity ASC, id ASC
+	LIMIT $4`
+
+func (r *TripRepository) ListStaleTrips(ctx context.Context, staleAfter time.Duration, limit int, after *domain.StaleTripCursor) ([]domain.StaleTrip, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("stale trips batch size must be positive, got %d", limit)
+	}
 	ctx, cancel := context.WithTimeout(ctx, r.queryTimeout)
 	defer cancel()
 
 	age := pgtype.Interval{Microseconds: staleAfter.Microseconds(), Valid: true}
-	rows, err := r.tx.Executor(ctx).Query(ctx, listStaleTripsSQL, age)
+	query := firstStaleBatchSQL
+	args := []any{age, limit}
+	if after != nil {
+		query = nextStaleBatchSQL
+		args = []any{age, after.LastActivity, after.ID, limit}
+	}
+	rows, err := r.tx.Executor(ctx).Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query stale trips: %w", err)
 	}

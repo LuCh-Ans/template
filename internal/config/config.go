@@ -46,6 +46,7 @@ type PositionsConfig struct {
 	StaleAfter    time.Duration
 	Workers       int
 	QueueSize     int
+	ScanBatchSize int
 }
 
 type PushConfig struct {
@@ -96,6 +97,7 @@ func Load() (Config, error) {
 			StaleAfter:    l.duration("POSITION_STALE_AFTER", "60s"),
 			Workers:       int(l.positiveInteger("POSITION_WORKERS", "4")),
 			QueueSize:     int(l.positiveInteger("POSITION_QUEUE_SIZE", "100")),
+			ScanBatchSize: int(l.positiveInteger("POSITION_SCAN_BATCH_SIZE", "100")),
 		},
 		Push: PushConfig{
 			HTTPURL:        l.required("PUSH_HTTP_URL"),
