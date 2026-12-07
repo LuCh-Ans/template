@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -76,38 +77,74 @@ func (p *Pool) Run(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// Close снимает callbacks метрик после завершения Run и финального сбора метрик.
-// Также вызывается при ошибке сборки приложения, если Run ещё не был запущен.
+// Close снимает callbacks метрик после завершения Run и финального сбора метрик
+// Также вызывается при ошибке сборки приложения, если Run ещё не был запущен
 func (p *Pool) Close() error {
 	return p.metrics.registration.Unregister()
 }
 
 func (p *Pool) process(ctx context.Context, job *task) {
 	defer p.queue.finish(job)
+
 	requestID := uuid.NewString()
 	opts := []trace.SpanStartOption{
 		trace.WithNewRoot(),
-		trace.WithAttributes(attribute.String("trip_id", job.trip.ID.String()), attribute.String("request_id", requestID)),
+		trace.WithAttributes(
+			attribute.String("trip_id", job.trip.ID.String()),
+			attribute.String("request_id", requestID),
+		),
 	}
 	if job.scanContext.IsValid() {
-		opts = append(opts, trace.WithLinks(trace.Link{SpanContext: job.scanContext}))
+		opts = append(opts, trace.WithLinks(
+			trace.Link{SpanContext: job.scanContext},
+		))
 	}
+
 	ctx, span := p.tracer.Start(ctx, "positions.request", opts...)
 	defer span.End()
+
 	ctx, cancel := context.WithTimeout(ctx, p.requestTimeout)
 	defer cancel()
 
 	p.active.Add(1)
 	defer p.active.Add(-1)
+
 	started := time.Now()
-	err := p.push.RequestPosition(ctx, job.trip.ID, job.trip.DriverID, requestID)
-	duration := time.Since(started)
-	result := requestSuccess
-	if err != nil {
-		result = requestError
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "request position")
-		p.logger.WarnContext(ctx, "request position failed", "trip_id", job.trip.ID, "request_id", requestID, "error", err)
-	}
-	p.metrics.record(ctx, result, duration)
+	var err error
+
+	// Recover относится к одной задаче
+	// После него process вернётся в цикл того же воркера
+	defer func() {
+		result := requestSuccess
+
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("push gateway panic: %v", recovered)
+			p.logger.ErrorContext(
+				ctx,
+				"request position panicked",
+				"trip_id", job.trip.ID,
+				"request_id", requestID,
+				"error", err,
+				"stack", string(debug.Stack()),
+			)
+		} else if err != nil {
+			p.logger.WarnContext(
+				ctx,
+				"request position failed",
+				"trip_id", job.trip.ID,
+				"request_id", requestID,
+				"error", err,
+			)
+		}
+
+		if err != nil {
+			result = requestError
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "request position")
+		}
+
+		p.metrics.record(ctx, result, time.Since(started))
+	}()
+
+	err = p.push.RequestPosition(ctx, job.trip.ID, job.trip.DriverID, requestID)
 }

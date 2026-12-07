@@ -114,7 +114,7 @@ func TestScannerAccountsForEvictionAndStopsTick(t *testing.T) {
 	h.tick(t)
 	h.tick(t) // Вытеснение — dropped: later не ставится, второй страницы нет.
 	counters := collectCounters(t, reader)
-	if counters["tripgo.stale_checks"]["queued"] != 2 || counters["tripgo.stale_checks"]["dropped"] != 1 || counters["tripgo.position_requests"]["dropped"] != 1 {
+	if counters["tripgo.stale_checks"]["queued"] != 2 || counters["tripgo.stale_checks"]["dropped"] != 1 || len(counters["tripgo.position_requests"]) != 0 {
 		t.Fatalf("eviction counters=%+v", counters)
 	}
 	found := false

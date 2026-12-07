@@ -21,9 +21,10 @@ type txManager interface {
 }
 
 type positionTasks interface {
-	Cancel(tripID uuid.UUID)
+	Cancel(tripID uuid.UUID) bool
 }
 
 type positionMetrics interface {
 	PositionSaved(ctx context.Context)
+	PositionRequestCancelled(ctx context.Context)
 }

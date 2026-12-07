@@ -29,7 +29,7 @@ type task struct {
 }
 
 // Queue выбирает самую старую ожидающую поездку и хранит дедупликацию
-// ожидающих и выполняемых задач. Все изменения защищены одним mutex.
+// ожидающих и выполняемых задач. Все изменения защищены одним mutex
 type Queue struct {
 	mu       sync.Mutex
 	tasks    taskHeap
@@ -98,13 +98,17 @@ func (q *Queue) Len() int {
 
 // Cancel удаляет только ожидающую задачу. Начавшийся Push не прерывается
 // и остаётся под дедупликацией до завершения.
-func (q *Queue) Cancel(tripID uuid.UUID) {
+func (q *Queue) Cancel(tripID uuid.UUID) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+
 	if job, ok := q.pending[tripID]; ok && !job.started {
 		heap.Remove(&q.tasks, job.index)
 		delete(q.pending, tripID)
+		return true
 	}
+
+	return false
 }
 
 // Close запрещает постановку и будит воркеров. Уже принятые задачи дорабатываются.

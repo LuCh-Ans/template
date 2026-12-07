@@ -144,8 +144,8 @@ func TestScannerResultsOverflowAndNextTick(t *testing.T) {
 			t.Errorf("stale checks %s = %d, want %d", result, got, want)
 		}
 	}
-	if got := counters["tripgo.position_requests"]["dropped"]; got != 2 {
-		t.Errorf("dropped requests = %d, want 2", got)
+	if got := counters["tripgo.position_requests"]; len(got) != 0 {
+		t.Errorf("scanner emitted Push outcomes: %v", got)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(h.logs.Bytes()))
 	var started map[string]any

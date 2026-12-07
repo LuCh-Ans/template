@@ -23,7 +23,6 @@ type Scanner struct {
 	logger     *slog.Logger
 	tracer     trace.Tracer
 	checks     metric.Int64Counter
-	requests   metric.Int64Counter
 	rowsRead   metric.Int64Histogram
 }
 
@@ -39,24 +38,20 @@ func NewScanner(repo staleTripRepository, queue *Queue, staleAfter time.Duration
 	if err != nil {
 		return nil, fmt.Errorf("create stale checks counter: %w", err)
 	}
-	requests, err := meter.Int64Counter("tripgo.position_requests", metric.WithUnit("{request}"))
-	if err != nil {
-		return nil, fmt.Errorf("create position requests counter: %w", err)
-	}
 	rowsRead, err := meter.Int64Histogram("tripgo.stale_checks.rows_read", metric.WithUnit("{trip}"))
 	if err != nil {
 		return nil, fmt.Errorf("create stale checks rows read histogram: %w", err)
 	}
 	return &Scanner{
 		repo: repo, queue: queue, staleAfter: staleAfter, batchSize: batchSize, logger: logger,
-		tracer: otel.Tracer("trip-service/positions"), checks: checks, requests: requests, rowsRead: rowsRead,
+		tracer: otel.Tracer("trip-service/positions"), checks: checks, rowsRead: rowsRead,
 	}, nil
 }
 
-// Run вызывается один раз в одной фоновой горутине с контекстом жизни сканера.
-// Запрос и постановка синхронны: обходы не накладываются. Первый обход — по тику.
-// Репозиторий ограничивает запрос своим DATABASE_QUERY_TIMEOUT.
-// Run владеет тикером и закрывает очередь при выходе, оставляя буфер читателям.
+// Run вызывается один раз в одной фоновой горутине с контекстом жизни сканера
+// Запрос и постановка синхронны: обходы не накладываются. Первый обход — по тику
+// Репозиторий ограничивает запрос своим DATABASE_QUERY_TIMEOUT
+// Run владеет тикером и закрывает очередь при выходе, оставляя буфер читателям
 func (s *Scanner) Run(ctx context.Context, ticker Ticker) {
 	s.logger.InfoContext(ctx, "position scanner started")
 	defer s.logger.InfoContext(ctx, "position scanner stopped")
@@ -83,7 +78,7 @@ func (s *Scanner) scan(ctx context.Context) {
 	defer span.End()
 	var rowsRead int64
 	defer func() { s.rowsRead.Record(ctx, rowsRead) }()
-	var after *domain.StaleTripCursor // Каждый тик начинается с первой порции.
+	var after *domain.StaleTripCursor // Каждый тик начинается с первой порции
 	for {
 		if ctx.Err() != nil {
 			return
@@ -128,6 +123,5 @@ func (s *Scanner) enqueueBatch(ctx context.Context, trips []domain.StaleTrip, sc
 }
 
 func (s *Scanner) recordDrop(ctx context.Context, trip domain.StaleTrip) {
-	s.requests.Add(ctx, 1, metric.WithAttributes(attribute.String("result", string(Dropped))))
 	s.logger.WarnContext(ctx, "position request queue full", "trip_id", trip.ID)
 }

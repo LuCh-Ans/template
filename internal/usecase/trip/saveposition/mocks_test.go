@@ -135,9 +135,11 @@ func (m *MockpositionTasks) EXPECT() *MockpositionTasksMockRecorder {
 }
 
 // Cancel mocks base method.
-func (m *MockpositionTasks) Cancel(tripID uuid.UUID) {
+func (m *MockpositionTasks) Cancel(tripID uuid.UUID) bool {
 	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "Cancel", tripID)
+	ret := m.ctrl.Call(m, "Cancel", tripID)
+	ret0, _ := ret[0].(bool)
+	return ret0
 }
 
 // Cancel indicates an expected call of Cancel.
@@ -168,6 +170,18 @@ func NewMockpositionMetrics(ctrl *gomock.Controller) *MockpositionMetrics {
 // EXPECT returns an object that allows the caller to indicate expected use.
 func (m *MockpositionMetrics) EXPECT() *MockpositionMetricsMockRecorder {
 	return m.recorder
+}
+
+// PositionRequestCancelled mocks base method.
+func (m *MockpositionMetrics) PositionRequestCancelled(ctx context.Context) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "PositionRequestCancelled", ctx)
+}
+
+// PositionRequestCancelled indicates an expected call of PositionRequestCancelled.
+func (mr *MockpositionMetricsMockRecorder) PositionRequestCancelled(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PositionRequestCancelled", reflect.TypeOf((*MockpositionMetrics)(nil).PositionRequestCancelled), ctx)
 }
 
 // PositionSaved mocks base method.

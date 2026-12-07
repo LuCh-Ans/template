@@ -201,3 +201,29 @@ func TestQueueRejectsInvalidSize(t *testing.T) {
 		}
 	}
 }
+
+func TestQueueCancelReportsOnlyRemovedWaitingTask(t *testing.T) {
+	q := newTestQueue(t, 1)
+	defer q.Close()
+	trip := testTrip()
+	if q.Cancel(trip.ID) {
+		t.Fatal("missing task counted as cancelled")
+	}
+	assertEnqueue(t, q, trip, Queued)
+	if !q.Cancel(trip.ID) || q.Len() != 0 {
+		t.Fatal("waiting task not removed")
+	}
+	if q.Cancel(trip.ID) {
+		t.Fatal("repeated cancellation counted twice")
+	}
+	assertEnqueue(t, q, trip, Queued)
+	job, ok := q.next(t.Context())
+	if !ok {
+		t.Fatal("missing task")
+	}
+	if q.Cancel(trip.ID) {
+		t.Fatal("running task counted as cancelled")
+	}
+	assertEnqueue(t, q, trip, Duplicate)
+	q.finish(job)
+}

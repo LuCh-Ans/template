@@ -22,8 +22,10 @@ func TestSavePositionCancelsTaskOnlyAfterCommit(t *testing.T) {
 		updateErr error
 		insertErr error
 		commitErr error
+		cancelled bool
 	}{
-		{name: "success"},
+		{name: "success", cancelled: true},
+		{name: "no waiting task"},
 		{name: "update fails", updateErr: failure},
 		{name: "insert fails", insertErr: failure},
 		{name: "commit fails", commitErr: failure},
@@ -53,11 +55,19 @@ func TestSavePositionCancelsTaskOnlyAfterCommit(t *testing.T) {
 			if tt.updateErr != nil || tt.insertErr != nil || tt.commitErr != nil {
 				wantErr = failure
 			} else {
-				tasks.EXPECT().Cancel(input.TripID).Do(func(uuid.UUID) {
+				tasks.EXPECT().Cancel(input.TripID).DoAndReturn(func(uuid.UUID) bool {
 					if !committed {
 						t.Fatal("task cancelled before commit")
 					}
+					return tt.cancelled
 				})
+				if tt.cancelled {
+					metrics.EXPECT().PositionRequestCancelled(t.Context()).Do(func(context.Context) {
+						if !committed {
+							t.Fatal("cancellation metric before commit")
+						}
+					})
+				}
 				metrics.EXPECT().PositionSaved(t.Context()).Do(func(context.Context) {
 					if !committed {
 						t.Fatal("position metric recorded before commit")
@@ -86,5 +96,29 @@ func TestSavePositionValidationDoesNotCancelTask(t *testing.T) {
 	useCase := saveposition.New(tx, repo, tasks, NewMockpositionMetrics(ctrl), time.Now)
 	if _, err := useCase.SavePosition(t.Context(), domain.Position{}); err == nil {
 		t.Fatal("invalid position accepted")
+	}
+}
+
+func TestRepeatedPositionCountsCancellationOnlyOnce(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	repo, tx, tasks := NewMockpositionRepository(ctrl), NewMocktxManager(ctrl), NewMockpositionTasks(ctrl)
+	metrics := NewMockpositionMetrics(ctrl)
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	input := domain.Position{TripID: uuid.New(), RecordedAt: now}
+	tx.EXPECT().Do(t.Context(), gomock.Any()).DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }).Times(2)
+	repo.EXPECT().UpdateLastPosition(t.Context(), input.TripID, now).Return(nil).Times(2)
+	repo.EXPECT().InsertPosition(t.Context(), input).Return(input, nil).Times(2)
+	gomock.InOrder(
+		tasks.EXPECT().Cancel(input.TripID).Return(true),
+		metrics.EXPECT().PositionRequestCancelled(t.Context()),
+		metrics.EXPECT().PositionSaved(t.Context()),
+		tasks.EXPECT().Cancel(input.TripID).Return(false),
+		metrics.EXPECT().PositionSaved(t.Context()),
+	)
+	usecase := saveposition.New(tx, repo, tasks, metrics, func() time.Time { return now })
+	for range 2 {
+		if _, err := usecase.SavePosition(t.Context(), input); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

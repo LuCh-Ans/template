@@ -5,14 +5,16 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
 
 type TripMetrics struct {
-	created      metric.Int64Counter
-	completed    metric.Int64Counter
-	positions    metric.Int64Counter
-	registration metric.Registration
+	created          metric.Int64Counter
+	completed        metric.Int64Counter
+	positions        metric.Int64Counter
+	positionRequests metric.Int64Counter
+	registration     metric.Registration
 }
 
 func NewTripMetrics(repo activeTripCounter) (*TripMetrics, error) {
@@ -39,6 +41,10 @@ func NewTripMetrics(repo activeTripCounter) (*TripMetrics, error) {
 	positions, err := meter.Int64Counter("tripgo.positions.saved", metric.WithUnit("{position}"))
 	if err != nil {
 		return nil, fmt.Errorf("create positions saved counter: %w", err)
+	}
+	positionRequests, err := otel.Meter("trip-service/positions").Int64Counter("tripgo.position_requests", metric.WithUnit("{request}"))
+	if err != nil {
+		return nil, fmt.Errorf("create position requests counter: %w", err)
 	}
 	active, err := meter.Int64ObservableGauge(
 		"tripgo.trips.active",
@@ -67,10 +73,11 @@ func NewTripMetrics(repo activeTripCounter) (*TripMetrics, error) {
 	}
 
 	return &TripMetrics{
-		created:      created,
-		completed:    completed,
-		positions:    positions,
-		registration: registration,
+		created:          created,
+		completed:        completed,
+		positions:        positions,
+		positionRequests: positionRequests,
+		registration:     registration,
 	}, nil
 }
 
@@ -86,4 +93,10 @@ func (m *TripMetrics) PositionSaved(ctx context.Context) { m.positions.Add(ctx, 
 
 func (m *TripMetrics) Close() error {
 	return m.registration.Unregister()
+}
+
+// PositionRequestCancelled учитывает только успешно удалённую ожидающую задачу.
+// Длительность не пишем: внешнего вызова Push не было.
+func (m *TripMetrics) PositionRequestCancelled(ctx context.Context) {
+	m.positionRequests.Add(ctx, 1, metric.WithAttributes(attribute.String("result", "cancelled")))
 }

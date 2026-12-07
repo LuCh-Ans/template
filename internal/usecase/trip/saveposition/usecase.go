@@ -38,7 +38,9 @@ func (u *UseCase) SavePosition(ctx context.Context, position domain.Position) (d
 		return domain.Position{}, fmt.Errorf("save position: %w", err)
 	}
 	// Только после успешного коммита. При откате задача должна остаться в очереди.
-	u.tasks.Cancel(position.TripID)
+	if u.tasks.Cancel(position.TripID) {
+		u.metrics.PositionRequestCancelled(ctx)
+	}
 	u.metrics.PositionSaved(ctx)
 	return saved, nil
 }
