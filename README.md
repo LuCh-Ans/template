@@ -10,7 +10,7 @@ HTTP API по контракту `contracts/openapi/trip-service.openapi.yaml`, 
 
 **Лабораторная работа 3** — координаты, выборка устаревших поездок, ограниченная приоритетная очередь, worker pool и HTTP Push. Протокол живых проверок, метрики и EXPLAIN — [docs/positions](docs/positions/verification.md).
 
-**Лабораторная работа 4 — в работе.** HTTP и gRPC запускаются вместе; все пять gRPC-методов используют общие с HTTP usecase. Kafka и перевод Push на gRPC ещё не подключены.
+**Лабораторная работа 4 — в работе.** HTTP и gRPC запускаются вместе; все пять gRPC-методов используют общие с HTTP usecase. Push по умолчанию работает через gRPC. Kafka ещё не подключена.
 
 ## Требования
 
@@ -44,7 +44,7 @@ make run                       # HTTP и gRPC на адресах HTTP_ADDR и G
 | `make migrate-status` | состояние миграций |
 | `make generate` | сгенерировать OpenAPI, protobuf/gRPC и моки из `contract.go` |
 | `make test` | unit-тесты с `-race` и отчётом покрытия |
-| `make test-integration` | PostgreSQL, полный цикл gRPC/HTTP и HTTP Push, `-race`, два прогона |
+| `make test-integration` | PostgreSQL, полный цикл gRPC/HTTP, оба транспорта Push и заглушка курса, `-race`, два прогона |
 | `make lint` | проверка кода и границ слоёв через golangci-lint |
 | `make psql` | консоль базы |
 | `make docker-build` | собрать Docker-образ `trip-service:local` |
@@ -72,7 +72,7 @@ Dockerfile поддерживает необязательный build-arg `GOPR
 
 Внутри контейнера сервис слушает `HTTP_ADDR=:8080` и `GRPC_ADDR=:9091`;
 оба порта опубликованы на хост. Эти два адреса задаёт цель `docker-run`.
-Адреса PostgreSQL, коллектора и HTTP Push из `.env` переводятся с `localhost`
+Адреса PostgreSQL, коллектора и Push (gRPC/HTTP) из `.env` переводятся с `localhost`
 на `host.docker.internal` для доступа из контейнера к окружению Docker Desktop.
 Адрес прослушивания gRPC такой замене не подвергается.
 
@@ -154,6 +154,51 @@ Unary- и streaming-interceptor'ы перехватывают паники, пи
 Инфраструктура закрывается после завершения запросов. Общий бюджет —
 `SHUTDOWN_TIMEOUT`; после его исчерпания gRPC Stop прерывает оставшиеся вызовы.
 
+## Исходящий Push — ЛР4
+
+По умолчанию `PUSH_TRANSPORT=grpc`: адрес `PUSH_GRPC_ADDR` берётся из `.env`
+окружения ЛР4 и имеет вид `host:port`, без `http://`. HTTP-реализация ЛР3
+сохранена и выбирается только явным `PUSH_TRANSPORT=http`; тогда обязателен
+`PUSH_HTTP_URL`, а `PUSH_GRPC_ADDR` не требуется. В режиме gRPC HTTP URL не
+обязателен и используется только для HTTP-админки заглушки, если он задан.
+
+Гейтвей переводит неизменённый `RequestPosition(ctx, tripID, driverID, requestID)`
+в `tripgo.push.v1.PushService/SendPush`: `recipient_id` — водитель,
+`kind=PUSH_KIND_REQUEST_POSITION`, `data.trip_id` — поездка, `request_id`
+передаётся без изменения. Опубликованный `push.proto` не меняется.
+
+Соединение создаётся один раз при сборке контейнера приложения, переиспользуется
+всеми воркерами и закрывается после завершения пула. Подключение ленивое:
+недоступный Push не блокирует запуск HTTP/gRPC API. Каждый вызов получает
+`context.WithTimeout` с `PUSH_REQUEST_TIMEOUT`; более ранняя отмена вызывающего
+контекста сохраняется. В окружении курса используется gRPC без TLS.
+
+Прикладных повторов в гейтвее нет. Автоматические retry policy и DNS Service
+Config отключены: конфигурация задаётся env, а служебный TXT lookup не должен
+задерживать подключение к `localhost`. Обычное DNS-разрешение адреса работает.
+
+Спан `push.request_position` остаётся дочерним к спану воркера, W3C TraceContext
+передаётся в gRPC metadata. `rpc.client.duration` измеряет вызов в секундах с
+атрибутами `rpc.method=SendPush` и числовым `rpc.grpc.status_code`:
+
+| Ответ | Код метрики | Код в логе воркера |
+|---|---|---|
+| `UNAVAILABLE` | `14` | `Unavailable` |
+| `DEADLINE_EXCEEDED` | `4` | `DeadlineExceeded` |
+| `RESOURCE_EXHAUSTED` | `8` | `ResourceExhausted` |
+
+Ошибку логирует существующий воркер один раз, на уровне Warn. Возвращаемая
+`RPCError` добавляет в поле `error` структурированные `rpc.grpc.status_code`
+и `message`, сохраняет исходную причину и отмену контекста для `errors.Is`.
+Метрики результатов ЛР3 по-прежнему принадлежат пулу; гейтвей их не дублирует.
+Код и тесты usecase и worker pool при замене транспорта не изменены.
+
+Unit- и контрактные тесты: `go test -race -count=2 ./internal/gateway/push`.
+Интеграционная цель также проверяет действующий Push Service по
+`PUSH_GRPC_ADDR`; перед запуском верните заглушку в обычный успешный режим
+без искусственных ошибок и задержек. Проверка использует случайные UUID и
+не обращается к реальным устройствам.
+
 ## Переменные окружения
 
 Полный список с примерами — `.env.example`. Основные настройки:
@@ -179,8 +224,10 @@ Unary- и streaming-interceptor'ы перехватывают паники, пи
 | `POSITION_WORKERS` | нет | `4` | число постоянных воркеров |
 | `POSITION_QUEUE_SIZE` | нет | `100` | ёмкость приоритетной очереди |
 | `POSITION_SCAN_BATCH_SIZE` | нет | `100` | положительный размер порции сканирования |
-| `PUSH_HTTP_URL` | да | — | базовый HTTP(S) URL Push из `.env` |
-| `PUSH_REQUEST_TIMEOUT` | нет | `1s` | таймаут задачи и HTTP-клиента Push |
+| `PUSH_TRANSPORT` | нет | `grpc` | `grpc` либо явный `http` |
+| `PUSH_GRPC_ADDR` | при `grpc` | — | адрес gRPC Push из `.env`, `host:port` |
+| `PUSH_HTTP_URL` | при `http` | — | базовый HTTP(S) URL Push из `.env` |
+| `PUSH_REQUEST_TIMEOUT` | нет | `1s` | таймаут задачи и вызова Push в обоих транспортах |
 | `PUSH_ADMIN_URL` | нет | тот же адрес, что `PUSH_HTTP_URL` | только ручные проверки; настройки заглушки через `/admin/behaviour` |
 | `IDEMPOTENCY_KEY_TTL` | нет | `24h` | сколько живёт ключ `Idempotency-Key` | 
 
@@ -277,7 +324,7 @@ internal/usecase/trip/finish/      завершение в транзакции
 internal/usecase/trip/saveposition/ запись координаты, отмена задачи и метрика после коммита
 internal/usecase/trip/listpositions/ получение маршрута
 internal/worker/positions/        сканер, приоритетная очередь, дедупликация, worker pool и жизненный цикл
-internal/gateway/push/            HTTP-клиент Push Service
+internal/gateway/push/            gRPC-клиент Push Service и явный HTTP-вариант
 internal/http/                    адаптер OpenAPI, роутер, health и readiness
 internal/http/trip/create/        хендлер создания и разбор JSON
 internal/http/trip/get/           хендлер получения
@@ -336,7 +383,7 @@ Usecase создания вызывает `Trip.Validate` до транзакц�
 ## Опрос устаревших поездок
 
 ```text
-PostgreSQL → сканер по тикеру → приоритетная очередь → POSITION_WORKERS воркеров → HTTP Push Service
+PostgreSQL → сканер по тикеру → приоритетная очередь → POSITION_WORKERS воркеров → Push Service (gRPC по умолчанию)
                                      ↑
 POST positions → транзакция → успешный COMMIT → отмена ожидающей задачи
 ```
@@ -406,7 +453,7 @@ make docker-run
 curl localhost:8080/ready     # {"status":"ok"}
 ```
 
-Внутри контейнера `localhost` — это сам контейнер, поэтому `make docker-run` передаёт настройки из `.env` и подменяет `localhost` в адресах базы и OTLP-коллектора на `host.docker.internal` — адрес компьютера-хозяина в Docker Desktop. Аналогичная подмена применяется к `PUSH_HTTP_URL`.
+Внутри контейнера `localhost` — это сам контейнер, поэтому `make docker-run` передаёт настройки из `.env` и подменяет `localhost` в адресах базы и OTLP-коллектора на `host.docker.internal` — адрес компьютера-хозяина в Docker Desktop. Аналогичная подмена применяется к `PUSH_GRPC_ADDR` и `PUSH_HTTP_URL`.
 
 ## Решения
 

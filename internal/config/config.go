@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -55,9 +57,16 @@ type PositionsConfig struct {
 }
 
 type PushConfig struct {
+	Transport      string
 	HTTPURL        string
+	GRPCAddr       string
 	RequestTimeout time.Duration
 }
+
+const (
+	PushTransportGRPC = "grpc"
+	PushTransportHTTP = "http"
+)
 
 type TelemetryConfig struct {
 	ServiceName    string
@@ -108,7 +117,9 @@ func Load() (Config, error) {
 			ScanBatchSize: int(l.positiveInteger("POSITION_SCAN_BATCH_SIZE", "100")),
 		},
 		Push: PushConfig{
-			HTTPURL:        l.required("PUSH_HTTP_URL"),
+			Transport:      l.optional("PUSH_TRANSPORT", PushTransportGRPC),
+			HTTPURL:        l.optional("PUSH_HTTP_URL", ""),
+			GRPCAddr:       l.optional("PUSH_GRPC_ADDR", ""),
 			RequestTimeout: l.duration("PUSH_REQUEST_TIMEOUT", "1s"),
 		},
 		ShutdownTimeout: l.duration("SHUTDOWN_TIMEOUT", "10s"),
@@ -130,12 +141,32 @@ func Load() (Config, error) {
 		l.fail(fmt.Errorf("OTEL_EXPORTER_OTLP_PROTOCOL must be http/protobuf, got %q", cfg.Telemetry.Protocol))
 	}
 	l.validateHTTPURL("OTEL_EXPORTER_OTLP_ENDPOINT", cfg.Telemetry.Endpoint)
-	l.validateHTTPURL("PUSH_HTTP_URL", cfg.Push.HTTPURL)
+	switch cfg.Push.Transport {
+	case PushTransportHTTP:
+		cfg.Push.HTTPURL = l.required("PUSH_HTTP_URL")
+		l.validateHTTPURL("PUSH_HTTP_URL", cfg.Push.HTTPURL)
+	case PushTransportGRPC:
+		cfg.Push.GRPCAddr = l.required("PUSH_GRPC_ADDR")
+		l.validateGRPCAddress("PUSH_GRPC_ADDR", cfg.Push.GRPCAddr)
+	default:
+		l.fail(fmt.Errorf("PUSH_TRANSPORT must be grpc or http, got %q", cfg.Push.Transport))
+	}
 
 	if len(l.errs) > 0 {
 		return Config{}, fmt.Errorf("invalid config: %w", errors.Join(l.errs...))
 	}
 	return cfg, nil
+}
+
+func (l *loader) validateGRPCAddress(key, address string) {
+	if address == "" {
+		return
+	}
+	host, port, err := net.SplitHostPort(address)
+	number, portErr := strconv.Atoi(port)
+	if err != nil || portErr != nil || host == "" || strings.ContainsAny(host, " \t\r\n") || number < 1 || number > 65535 {
+		l.fail(fmt.Errorf("%s must be host:port with a port in [1, 65535]", key))
+	}
 }
 
 // Хранит все ошибки, которые произошли при чтении переменных окружения

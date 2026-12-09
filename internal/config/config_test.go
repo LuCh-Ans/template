@@ -49,6 +49,8 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://localhost/test")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
 	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+	t.Setenv("PUSH_TRANSPORT", config.PushTransportHTTP)
+	t.Setenv("PUSH_GRPC_ADDR", "")
 	t.Setenv("PUSH_HTTP_URL", "http://localhost:8090")
 }
 
@@ -92,7 +94,7 @@ func TestPositionConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantPositions := config.PositionsConfig{CheckInterval: 5 * time.Second, StaleAfter: 10 * time.Second, Workers: 2, QueueSize: 8, ScanBatchSize: 25}
-		wantPush := config.PushConfig{HTTPURL: "https://push.example", RequestTimeout: 250 * time.Millisecond}
+		wantPush := config.PushConfig{Transport: config.PushTransportHTTP, HTTPURL: "https://push.example", RequestTimeout: 250 * time.Millisecond}
 		if cfg.Positions != wantPositions || cfg.Push != wantPush {
 			t.Fatalf("unexpected overrides: %+v, %+v", cfg.Positions, cfg.Push)
 		}

@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/LuCh-Ans/template/internal/config"
-	"github.com/LuCh-Ans/template/internal/gateway/push"
 	grpcapi "github.com/LuCh-Ans/template/internal/grpc"
 	addpositiongrpc "github.com/LuCh-Ans/template/internal/grpc/trip/addposition"
 	creategrpc "github.com/LuCh-Ans/template/internal/grpc/trip/create"
@@ -46,7 +45,7 @@ type Container struct {
 	tripMetrics       *telemetry.TripMetrics
 	positionRunner    *positions.Runner
 	positionPool      *positions.Pool
-	pushClient        *push.Gateway
+	pushClient        positionPushClient
 }
 
 func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
@@ -124,7 +123,7 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("initialize position queue: %w", err)
 	}
-	pushClient, err := push.New(cfg.Push.HTTPURL, cfg.Push.RequestTimeout)
+	pushClient, err := newPushClient(cfg.Push)
 	if err != nil {
 		return nil, fmt.Errorf("initialize push gateway: %w", err)
 	}
