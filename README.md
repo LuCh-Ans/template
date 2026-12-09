@@ -1,7 +1,8 @@
 # Trip Service — TripGo
 
 Сервис поездок MVP такси: создание, получение и завершение поездки, приём координат и выдача маршрута.
-HTTP API по контракту `contracts/openapi/trip-service.openapi.yaml`, данные в PostgreSQL
+HTTP API по контракту `contracts/openapi/trip-service.openapi.yaml`, gRPC API —
+`contracts/proto/trip/v1/trip_service.proto`, данные в PostgreSQL.
 
 **Лабораторная работа 1** — HTTP API, PostgreSQL, менеджер транзакций.
 
@@ -9,14 +10,14 @@ HTTP API по контракту `contracts/openapi/trip-service.openapi.yaml`, 
 
 **Лабораторная работа 3** — координаты, выборка устаревших поездок, ограниченная приоритетная очередь, worker pool и HTTP Push. Протокол живых проверок, метрики и EXPLAIN — [docs/positions](docs/positions/verification.md).
 
-**Лабораторная работа 4 — в работе.** HTTP и gRPC запускаются вместе; реализован
-gRPC `GetTrip` над тем же usecase, что и HTTP. Остальные четыре RPC пока возвращают
-`UNIMPLEMENTED`. Kafka и перевод Push на gRPC ещё не подключены.
+**Лабораторная работа 4 — в работе.** HTTP и gRPC запускаются вместе; все пять gRPC-методов используют общие с HTTP usecase. Kafka и перевод Push на gRPC ещё не подключены.
 
 ## Требования
 
 - Go 1.27+
 - Docker (запущенный)
+- `protoc` — для генерации protobuf (`brew install protobuf`)
+- `grpcurl` — необязательно, для ручных вызовов gRPC (`brew install grpcurl`)
 - [tripgoctl](https://github.com/course-go-autumn-2026/course-infra) — локальное окружение курса
 - `psql` — необязательно, для ручных проверок
 
@@ -24,10 +25,10 @@ gRPC `GetTrip` над тем же usecase, что и HTTP. Остальные ч
 
 ```bash
 tripgoctl cluster start        # один раз на машине
-tripgoctl environment start    # PostgreSQL, observability и Push Service для ЛР3
+tripgoctl environment start    # окружение ЛР4: PostgreSQL, observability, Push и Redpanda
 tripgoctl connect              # адреса подключений и ссылки на интерфейсы
 make migrate                   # накатывает миграции
-make run                       # запускает сервис на :8080
+make run                       # HTTP и gRPC на адресах HTTP_ADDR и GRPC_ADDR из .env
 ```
 
 Проверка: `curl localhost:8080/health` → `{"status":"ok"}`.
@@ -43,23 +44,54 @@ make run                       # запускает сервис на :8080
 | `make migrate-status` | состояние миграций |
 | `make generate` | сгенерировать OpenAPI, protobuf/gRPC и моки из `contract.go` |
 | `make test` | unit-тесты с `-race` и отчётом покрытия |
-| `make test-integration` | PostgreSQL и сквозной тест контейнера с HTTP Push, `-race`, два прогона |
+| `make test-integration` | PostgreSQL, полный цикл gRPC/HTTP и HTTP Push, `-race`, два прогона |
 | `make lint` | проверка кода и границ слоёв через golangci-lint |
 | `make psql` | консоль базы |
 | `make docker-build` | собрать Docker-образ `trip-service:local` |
-| `make docker-run` | запустить образ рядом с PostgreSQL из `tripgoctl` на `:8080` |
+| `make docker-run` | запустить образ: HTTP на `:8080`, gRPC на `:9091` |
 
 Makefile читает переменные из `.env` и экспортирует их в окружение запускаемых команд.
 
-## gRPC — первый этап ЛР4
+### Запуск сервиса в Docker
 
-Для генерации нужен `protoc` (`brew install protobuf`), для ручных вызовов —
-`grpcurl` (`brew install grpcurl`). Go-плагины зафиксированы в `go.mod` как tools.
-Сгенерированные файлы лежат в `internal/generated/trip/v1` и
-`internal/generated/push/v1`; вручную они не редактируются.
+Окружение курса и миграции поднимаются на хосте, затем собирается и запускается
+образ самого сервиса:
 
-`GRPC_ADDR` — обязательный адрес входящего сервера, в `.env.example` — `:9091`.
-Локальный gRPC работает без TLS. После `make migrate` и `make run`:
+```bash
+tripgoctl environment start
+tripgoctl connect
+make migrate
+make docker-build
+make docker-run
+```
+
+Dockerfile поддерживает необязательный build-arg `GOPROXY` для сборки через
+свой прокси модулей; по умолчанию используется стандартный Go proxy. Проверка
+зависимостей по `go.sum` сохраняется. Сборка Go не обращается к VCS:
+загрузка модулей выполняется с `GOVCS=*:off`, бинарник — с `-buildvcs=false`.
+
+Внутри контейнера сервис слушает `HTTP_ADDR=:8080` и `GRPC_ADDR=:9091`;
+оба порта опубликованы на хост. Эти два адреса задаёт цель `docker-run`.
+Адреса PostgreSQL, коллектора и HTTP Push из `.env` переводятся с `localhost`
+на `host.docker.internal` для доступа из контейнера к окружению Docker Desktop.
+Адрес прослушивания gRPC такой замене не подвергается.
+
+Порты хоста можно изменить, например:
+
+```bash
+make docker-run DOCKER_HTTP_PORT=18080 DOCKER_GRPC_PORT=19091
+```
+
+Тогда проверки выполняются через `http://localhost:18080/health` и
+`grpcurl -plaintext localhost:19091 list`. Пока контейнер использует стандартные
+порты хоста, локальный `make run` на тех же портах должен быть остановлен.
+
+## gRPC — ЛР4
+
+Для генерации нужен `protoc` (`brew install protobuf`), для ручных вызовов — `grpcurl` (`brew install grpcurl`). Go-плагины зафиксированы в `go.mod` как tools.
+Сгенерированные файлы лежат в `internal/generated/trip/v1` и `internal/generated/push/v1`; вручную они не редактируются.
+
+`GRPC_ADDR` — обязательный адрес входящего сервера, в `.env.example` — `:9091`. Локальный gRPC работает без TLS. После `make migrate` и `make run`:
 
 ```bash
 grpcurl -plaintext localhost:9091 list
@@ -69,6 +101,36 @@ grpcurl -plaintext -d "{\"trip_id\":\"$TRIP_ID\"}" localhost:9091 tripgo.trip.v1
 
 `TRIP_ID` — UUID существующей поездки. Health сообщает готовность gRPC-транспорта;
 это не проверка доступности PostgreSQL. Reflection публикует описание сервиса.
+
+| Метод `tripgo.trip.v1.TripService` | Общий usecase |
+|---|---|
+| `CreateTrip` | Создать поездку; UUID участников и точки обязательны, цену проверяет домен |
+| `GetTrip` | Получить поездку |
+| `FinishTrip` | Завершить поездку и сохранить историю статуса в одной транзакции |
+| `AddPosition` | Сохранить координату; отмена ожидающей задачи и метрики только после коммита |
+| `ListPositions` | Получить маршрут, в том числе завершённой поездки |
+
+`CreateTrip` не принимает HTTP Idempotency-Key: такого поля в proto-запросе нет.
+Идемпотентность HTTP остаётся прежней. Ошибки бизнес-валидации возвращаются из
+общих usecase, а транспорт проверяет UUID, наличие вложенных сообщений и
+корректность protobuf Timestamp. Нулевая широта/долгота допустима.
+
+В `ListPositions` поля `from` и `to` необязательны, обе границы включены.
+`limit=0` или отсутствие limit означает весь подходящий маршрут; отрицательный
+limit и `from > to` дают `INVALID_ARGUMENT`. Фильтры и limit применяются в SQL,
+порядок — `recorded_at ASC, id ASC`, включая точки с одинаковым временем.
+HTTP продолжает возвращать полный маршрут без фильтров.
+
+```bash
+grpcurl -plaintext -d "{\"trip_id\":\"$TRIP_ID\",\"from\":\"2026-12-09T00:00:00Z\",\"to\":\"2026-12-09T23:59:59Z\",\"limit\":10}" localhost:9091 tripgo.trip.v1.TripService/ListPositions
+grpcurl -plaintext -d "{\"trip_id\":\"$TRIP_ID\"}" localhost:9091 tripgo.trip.v1.TripService/FinishTrip
+```
+
+Unit-тесты gRPC: `go test -race -count=2 ./internal/grpc/...`.
+`make test-integration` проверяет полный gRPC-цикл с настоящей PostgreSQL,
+совпадение данных HTTP/gRPC и границы фильтрации маршрута. gRPC в тестах
+проходит через сериализацию и соединение bufconn; обработчики там не вызываются
+напрямую. Сервисы создаются и закрываются без оставшихся горутин.
 
 | Ошибка | gRPC-код |
 |---|---|
@@ -83,6 +145,11 @@ Unary- и streaming-interceptor'ы перехватывают паники, пи
 `rpc.method` и `rpc.grpc.status_code`. W3C TraceContext извлекается из metadata.
 Паника даёт `INTERNAL`, один Error-лог со стеком и не останавливает сервер.
 
+Для обычной внутренней ошибки клиент получает безопасное сообщение
+`internal server error`, а один серверный Error-лог и событие спана сохраняют
+исходную причину с контекстом операции. Преобразованная ошибка поддерживает
+`errors.Is`/`errors.As`; исходная причина не включается в публичный gRPC-статус.
+
 При SIGINT/SIGTERM HTTP Shutdown и gRPC GracefulStop запускаются одновременно.
 Инфраструктура закрывается после завершения запросов. Общий бюджет —
 `SHUTDOWN_TIMEOUT`; после его исчерпания gRPC Stop прерывает оставшиеся вызовы.
@@ -94,6 +161,7 @@ Unary- и streaming-interceptor'ы перехватывают паники, пи
 | Переменная | Обязательная | По умолчанию | Описание |
 |---|---|---|---|
 | `HTTP_ADDR` | да | — | адрес HTTP-сервера |
+| `GRPC_ADDR` | да | — | адрес gRPC-сервера; пример — `:9091` |
 | `DATABASE_URL` | да | — | строка подключения к PostgreSQL |
 | `LOG_LEVEL` | нет | `info` | `debug` / `info` / `warn` / `error` |
 | `SHUTDOWN_TIMEOUT` | нет | `10s` | бюджет на graceful shutdown |
@@ -162,7 +230,7 @@ seq 20 | xargs -P20 -I{} curl -s -o /dev/null -w '%{http_code}\n' \
 Моки репозитория, менеджера транзакций и usecase сгенерированы Uber GoMock
 v0.6.0. Версия `mockgen` закреплена в `go.mod`. Директивы `go:generate`
 находятся в `contract.go` потребителей и `gateway.go` гейтвея; результаты — в соседних
-`mocks_test.go` (мок тела HTTP-ответа — `body_mocks_test.go`). Для обновления OpenAPI и моков выполните `make generate`.
+`mocks_test.go` (мок тела HTTP-ответа — `body_mocks_test.go`). Для обновления OpenAPI, protobuf/gRPC и моков выполните `make generate`.
 Сгенерированные файлы входят в состав работы.
 
 Проверки охватывают доменные правила, все пять usecase поездок, маппинг ошибок,
@@ -189,7 +257,7 @@ Makefile читает `DATABASE_URL` из `.env`. Роль базы должна
 запись и чтение, конфликт занятого водителя, завершение, идемпотентность
 и истечение ключа. При ошибке второй вставки тест проверяет отсутствие
 строк в обеих таблицах. Дополнительно проверяются откат после паники
-и отмены контекста, а также конкурентное завершение поездки. Для координат проверяются атомарность записи, защита от опоздавших точек, порядок маршрута и выборка устаревших поездок. Сквозной тест контейнера использует реальную БД и HTTP-заглушку Push.
+и отмены контекста, а также конкурентное завершение поездки. Для координат проверяются атомарность записи, защита от опоздавших точек, порядок маршрута и выборка устаревших поездок. Сквозные тесты контейнера используют реальную БД, HTTP-заглушку Push и gRPC-соединение в памяти: создание поездки, координаты, фильтры маршрута, завершение и сравнение с HTTP.
 
 Для проверки повторяемости unit-тестов выполните
 `go test -race -count=2 ./...`. Интеграционная цель уже использует
@@ -218,12 +286,16 @@ internal/http/trip/positions/     приём координат и выдача 
 internal/http/trip/convert/       преобразование поездки в API
 internal/http/response/           запись JSON и Problem, логирование ошибок
 internal/http/domainerror/        маппинг доменной ошибки в Problem
+internal/grpc/                    сервер, health, reflection, interceptor'ы и graceful shutdown
+internal/grpc/trip/               пять обработчиков над общими usecase
+internal/grpc/trip/convert/       преобразование protobuf, UUID и временных меток
+internal/grpc/response/           безопасные gRPC-статусы с сохранением причины для логов
 internal/repository/trip/         SQL-запросы и преобразование строк БД
 internal/infra/postgres/          пул, otelpgx и метрика длительности SQL
 internal/infra/postgres/transaction/ менеджер транзакций
 internal/infra/telemetry/         OTel SDK, JSON-логгер и бизнес-метрики
 internal/http/middleware/         Recover, Tracing, Logging, Metrics
-internal/generated/              код, сгенерированный по OpenAPI
+internal/generated/              код OpenAPI и protobuf/gRPC (trip/v1 и push/v1)
 migrations/                      миграции goose
 contracts/                       контракты курса
 ```

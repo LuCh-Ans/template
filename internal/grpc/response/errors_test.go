@@ -3,6 +3,7 @@ package response_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -49,5 +50,32 @@ func TestError(t *testing.T) {
 				t.Run("wrapped", func(t *testing.T) { check(t, fmt.Errorf("usecase: %w", tc.err)) })
 			}
 		})
+	}
+}
+
+func TestErrorPreservesCauseWithoutExposingIt(t *testing.T) {
+	failure := errors.New("database connection refused")
+	original := fmt.Errorf("get trip: %w", failure)
+	mapped := response.Error(original)
+	for _, err := range []error{mapped, fmt.Errorf("transport: %w", mapped)} {
+		if !errors.Is(err, failure) || response.Cause(err) != original {
+			t.Fatalf("lost cause: %v", err)
+		}
+		if strings.Contains(err.Error(), failure.Error()) || strings.Contains(status.Convert(err).Message(), failure.Error()) {
+			t.Fatalf("private cause exposed: %v", err)
+		}
+		if status.Code(err) != codes.Internal {
+			t.Fatalf("code=%v", status.Code(err))
+		}
+	}
+	if message := status.Convert(mapped).Message(); message != "internal server error" {
+		t.Fatalf("message=%q", message)
+	}
+}
+
+func TestCauseUnmappedErrors(t *testing.T) {
+	failure := errors.New("unmapped")
+	if response.Cause(nil) != nil || response.Cause(failure) != failure {
+		t.Fatal("unmapped error changed")
 	}
 }

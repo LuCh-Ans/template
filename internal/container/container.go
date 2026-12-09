@@ -14,7 +14,11 @@ import (
 	"github.com/LuCh-Ans/template/internal/config"
 	"github.com/LuCh-Ans/template/internal/gateway/push"
 	grpcapi "github.com/LuCh-Ans/template/internal/grpc"
+	addpositiongrpc "github.com/LuCh-Ans/template/internal/grpc/trip/addposition"
+	creategrpc "github.com/LuCh-Ans/template/internal/grpc/trip/create"
+	finishgrpc "github.com/LuCh-Ans/template/internal/grpc/trip/finish"
 	getgrpc "github.com/LuCh-Ans/template/internal/grpc/trip/get"
+	listpositionsgrpc "github.com/LuCh-Ans/template/internal/grpc/trip/listpositions"
 	httpapi "github.com/LuCh-Ans/template/internal/http"
 	"github.com/LuCh-Ans/template/internal/http/response"
 	createhttp "github.com/LuCh-Ans/template/internal/http/trip/create"
@@ -135,11 +139,9 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 		return nil, fmt.Errorf("initialize position scanner: %w", err)
 	}
 	app.positionRunner = positions.NewRunner(positionScanner, positionPool, positions.NewTicker(cfg.Positions.CheckInterval))
-	positionsHandler := positionshttp.New(
-		saveposition.New(txManager, tripRepo, positionQueue, tripMetrics, time.Now),
-		listpositions.New(tripRepo),
-		responses,
-	)
+	savePosition := saveposition.New(txManager, tripRepo, positionQueue, tripMetrics, time.Now)
+	listPositions := listpositions.New(tripRepo)
+	positionsHandler := positionshttp.New(savePosition, listPositions, responses)
 
 	handler := httpapi.NewHandler(
 		pool,
@@ -165,7 +167,10 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 		WriteTimeout:      cfg.HTTP.WriteTimeout,
 		IdleTimeout:       cfg.HTTP.IdleTimeout,
 	}
-	app.GRPCServer, err = grpcapi.New(getgrpc.New(getTrip), logger)
+	app.GRPCServer, err = grpcapi.New(grpcapi.Handlers{
+		Create: creategrpc.New(createTrip), Get: getgrpc.New(getTrip), Finish: finishgrpc.New(finishTrip),
+		AddPosition: addpositiongrpc.New(savePosition), ListPositions: listpositionsgrpc.New(listPositions),
+	}, logger)
 	if err != nil {
 		return nil, err
 	}

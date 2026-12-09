@@ -16,16 +16,39 @@ func Error(err error) error {
 	}
 	var validation *domain.ValidationError
 	if errors.As(err, &validation) {
-		return status.Error(codes.InvalidArgument, validation.Error())
+		return mapped(err, codes.InvalidArgument, validation.Error())
 	}
 	switch {
 	case errors.Is(err, domain.ErrTripNotFound):
-		return status.Error(codes.NotFound, "trip not found")
+		return mapped(err, codes.NotFound, "trip not found")
 	case errors.Is(err, domain.ErrTripCompleted):
-		return status.Error(codes.FailedPrecondition, "trip already completed")
+		return mapped(err, codes.FailedPrecondition, "trip already completed")
 	case errors.Is(err, domain.ErrDriverBusy):
-		return status.Error(codes.AlreadyExists, "driver already has an active trip")
+		return mapped(err, codes.AlreadyExists, "driver already has an active trip")
 	default:
-		return status.Error(codes.Internal, "internal server error")
+		return mapped(err, codes.Internal, "internal server error")
 	}
+}
+
+type mappedError struct {
+	cause     error
+	rpcStatus *status.Status
+}
+
+func mapped(cause error, code codes.Code, message string) error {
+	return &mappedError{cause: cause, rpcStatus: status.New(code, message)}
+}
+
+// Error and GRPCStatus expose only the public response, including when wrapped.
+func (e *mappedError) Error() string              { return e.rpcStatus.Err().Error() }
+func (e *mappedError) GRPCStatus() *status.Status { return e.rpcStatus }
+func (e *mappedError) Unwrap() error              { return e.cause }
+
+// Cause is for server-side diagnostics; it must never be used as a client response.
+func Cause(err error) error {
+	var mapped *mappedError
+	if errors.As(err, &mapped) {
+		return mapped.cause
+	}
+	return err
 }

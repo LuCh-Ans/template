@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	sq "github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -58,14 +59,29 @@ func (r *TripRepository) InsertPosition(ctx context.Context, position domain.Pos
 }
 
 func (r *TripRepository) ListPositions(ctx context.Context, id uuid.UUID) ([]domain.Position, error) {
+	return r.ListPositionsFiltered(ctx, id, domain.PositionFilter{})
+}
+
+func (r *TripRepository) ListPositionsFiltered(ctx context.Context, id uuid.UUID, filter domain.PositionFilter) ([]domain.Position, error) {
+	query := psql.Select("id", "trip_id", "latitude", "longitude", "recorded_at").
+		From("trip_positions").Where(sq.Eq{"trip_id": id}).OrderBy("recorded_at ASC", "id ASC")
+	if filter.From != nil {
+		query = query.Where(sq.GtOrEq{"recorded_at": *filter.From})
+	}
+	if filter.To != nil {
+		query = query.Where(sq.LtOrEq{"recorded_at": *filter.To})
+	}
+	if filter.Limit > 0 {
+		query = query.Limit(uint64(filter.Limit))
+	}
+	sql, args, err := query.ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("build query positions: %w", err)
+	}
 	ctx, cancel := context.WithTimeout(ctx, r.queryTimeout)
 	defer cancel()
 
-	rows, err := r.tx.Executor(ctx).Query(ctx, `
-		SELECT id, trip_id, latitude, longitude, recorded_at
-		FROM trip_positions
-		WHERE trip_id = $1
-		ORDER BY recorded_at ASC, id ASC`, id)
+	rows, err := r.tx.Executor(ctx).Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query trip positions: %w", err)
 	}

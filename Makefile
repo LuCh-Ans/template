@@ -3,6 +3,8 @@ export
 
 MIGRATIONS_DIR := migrations
 IMAGE ?= trip-service:local
+DOCKER_HTTP_PORT ?= 8080
+DOCKER_GRPC_PORT ?= 9091
 
 .PHONY: run build migrate migrate-down migrate-status psql generate test docker-build docker-run lint test-integration
 run:
@@ -52,12 +54,13 @@ docker-build:
 	docker build -f deploy/Dockerfile -t $(IMAGE) .
 
 docker-run:
-	docker run --rm --env-file .env -p 8080:8080 \
+	docker run --rm --env-file .env \
+		-p $(DOCKER_HTTP_PORT):8080 -p $(DOCKER_GRPC_PORT):9091 \
 		-e HTTP_ADDR=:8080 \
+		-e GRPC_ADDR=:9091 \
 		-e DATABASE_URL="$(subst localhost,host.docker.internal,$(DATABASE_URL))" \
 		-e OTEL_EXPORTER_OTLP_ENDPOINT="$(subst localhost,host.docker.internal,$(OTEL_EXPORTER_OTLP_ENDPOINT))" \
 		-e PUSH_HTTP_URL="$(subst localhost,host.docker.internal,$(PUSH_HTTP_URL))" \
-		-e GRPC_ADDR="$(subst localhost,host.docker.internal,$(GRPC_ADDR))" \
 		$(IMAGE)
 
 lint:

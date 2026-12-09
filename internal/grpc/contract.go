@@ -11,3 +11,16 @@ import (
 type tripGetter interface {
 	GetTrip(context.Context, *tripv1.GetTripRequest) (*tripv1.Trip, error)
 }
+
+type tripCreator interface {
+	CreateTrip(context.Context, *tripv1.CreateTripRequest) (*tripv1.Trip, error)
+}
+type tripFinisher interface {
+	FinishTrip(context.Context, *tripv1.FinishTripRequest) (*tripv1.Trip, error)
+}
+type positionAdder interface {
+	AddPosition(context.Context, *tripv1.AddPositionRequest) (*tripv1.Position, error)
+}
+type positionLister interface {
+	ListPositions(context.Context, *tripv1.ListPositionsRequest) (*tripv1.ListPositionsResponse, error)
+}

@@ -18,6 +18,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/LuCh-Ans/template/internal/grpc/response"
 )
 
 type observer struct {
@@ -56,9 +58,10 @@ func (o *observer) begin(ctx context.Context, method string) (context.Context, f
 		o.duration.Record(ctx, time.Since(started).Seconds(), metric.WithAttributes(attrs...))
 		fields := []any{"rpc.method", name, "rpc.grpc.status_code", code.String(), "duration", time.Since(started)}
 		if err != nil {
-			span.RecordError(err)
+			diagnostic := response.Cause(err)
+			span.RecordError(diagnostic)
 			span.SetStatus(otelcodes.Error, code.String())
-			fields = append(fields, "error", err)
+			fields = append(fields, "error", diagnostic)
 		}
 		switch {
 		case recovered != nil:

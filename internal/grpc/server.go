@@ -26,7 +26,18 @@ type Server struct {
 	stopped  chan struct{}
 }
 
-func New(getter tripGetter, logger *slog.Logger) (*Server, error) {
+type Handlers struct {
+	Create        tripCreator
+	Get           tripGetter
+	Finish        tripFinisher
+	AddPosition   positionAdder
+	ListPositions positionLister
+}
+
+func New(handlers Handlers, logger *slog.Logger) (*Server, error) {
+	if handlers.Create == nil || handlers.Get == nil || handlers.Finish == nil || handlers.AddPosition == nil || handlers.ListPositions == nil {
+		return nil, fmt.Errorf("all five gRPC handlers are required")
+	}
 	observer, err := newObserver(logger)
 	if err != nil {
 		return nil, fmt.Errorf("initialize gRPC telemetry: %w", err)
@@ -35,7 +46,7 @@ func New(getter tripGetter, logger *slog.Logger) (*Server, error) {
 		grpc.ChainUnaryInterceptor(observer.unary),
 		grpc.ChainStreamInterceptor(observer.stream),
 	)
-	tripv1.RegisterTripServiceServer(transport, &tripService{getter: getter})
+	tripv1.RegisterTripServiceServer(transport, &tripService{handlers: handlers})
 	healthServer := health.NewServer()
 	healthServer.SetServingStatus("", healthv1.HealthCheckResponse_NOT_SERVING)
 	healthServer.SetServingStatus(tripServiceName, healthv1.HealthCheckResponse_NOT_SERVING)
@@ -85,9 +96,25 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 type tripService struct {
 	tripv1.UnimplementedTripServiceServer
-	getter tripGetter
+	handlers Handlers
 }
 
 func (s *tripService) GetTrip(ctx context.Context, request *tripv1.GetTripRequest) (*tripv1.Trip, error) {
-	return s.getter.GetTrip(ctx, request)
+	return s.handlers.Get.GetTrip(ctx, request)
+}
+
+func (s *tripService) CreateTrip(ctx context.Context, request *tripv1.CreateTripRequest) (*tripv1.Trip, error) {
+	return s.handlers.Create.CreateTrip(ctx, request)
+}
+
+func (s *tripService) FinishTrip(ctx context.Context, request *tripv1.FinishTripRequest) (*tripv1.Trip, error) {
+	return s.handlers.Finish.FinishTrip(ctx, request)
+}
+
+func (s *tripService) AddPosition(ctx context.Context, request *tripv1.AddPositionRequest) (*tripv1.Position, error) {
+	return s.handlers.AddPosition.AddPosition(ctx, request)
+}
+
+func (s *tripService) ListPositions(ctx context.Context, request *tripv1.ListPositionsRequest) (*tripv1.ListPositionsResponse, error) {
+	return s.handlers.ListPositions.ListPositions(ctx, request)
 }
