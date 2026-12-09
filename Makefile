@@ -48,7 +48,7 @@ test:
 	go tool cover -func=bin/coverage.out
 
 test-integration:
-	go test -race -tags=integration -count=2 ./internal/repository/... ./internal/container/... ./internal/gateway/push/...
+	go test -race -tags=integration -count=2 ./internal/repository/... ./internal/container/... ./internal/gateway/push/... ./internal/infra/kafka/... ./internal/gateway/tripevents/...
 
 docker-build:
 	docker build -f deploy/Dockerfile -t $(IMAGE) .
@@ -62,6 +62,8 @@ docker-run:
 		-e OTEL_EXPORTER_OTLP_ENDPOINT="$(subst localhost,host.docker.internal,$(OTEL_EXPORTER_OTLP_ENDPOINT))" \
 		-e PUSH_HTTP_URL="$(subst localhost,host.docker.internal,$(PUSH_HTTP_URL))" \
 		-e PUSH_GRPC_ADDR="$(subst localhost,host.docker.internal,$(PUSH_GRPC_ADDR))" \
+		-e KAFKA_LOOPBACK_HOST=host.docker.internal \
+		-e BROKER_BROKERS="$(subst localhost,host.docker.internal,$(BROKER_BROKERS))" \
 		$(IMAGE)
 
 lint:

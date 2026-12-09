@@ -10,7 +10,7 @@ HTTP API по контракту `contracts/openapi/trip-service.openapi.yaml`, 
 
 **Лабораторная работа 3** — координаты, выборка устаревших поездок, ограниченная приоритетная очередь, worker pool и HTTP Push. Протокол живых проверок, метрики и EXPLAIN — [docs/positions](docs/positions/verification.md).
 
-**Лабораторная работа 4 — в работе.** HTTP и gRPC запускаются вместе; все пять gRPC-методов используют общие с HTTP usecase. Push по умолчанию работает через gRPC. Kafka ещё не подключена.
+**Лабораторная работа 4 — в работе.** HTTP и gRPC запускаются вместе; все пять gRPC-методов используют общие с HTTP usecase. Push по умолчанию работает через gRPC. Завершение поездки публикует `trip.completed` в Kafka после коммита. Consumer и DLQ ещё не реализованы.
 
 ## Требования
 
@@ -44,7 +44,7 @@ make run                       # HTTP и gRPC на адресах HTTP_ADDR и G
 | `make migrate-status` | состояние миграций |
 | `make generate` | сгенерировать OpenAPI, protobuf/gRPC и моки из `contract.go` |
 | `make test` | unit-тесты с `-race` и отчётом покрытия |
-| `make test-integration` | PostgreSQL, полный цикл gRPC/HTTP, оба транспорта Push и заглушка курса, `-race`, два прогона |
+| `make test-integration` | PostgreSQL, полный цикл gRPC/HTTP, оба транспорта Push, публикация в настоящий Kafka и отказ брокера, `-race`, два прогона |
 | `make lint` | проверка кода и границ слоёв через golangci-lint |
 | `make psql` | консоль базы |
 | `make docker-build` | собрать Docker-образ `trip-service:local` |
@@ -72,8 +72,10 @@ Dockerfile поддерживает необязательный build-arg `GOPR
 
 Внутри контейнера сервис слушает `HTTP_ADDR=:8080` и `GRPC_ADDR=:9091`;
 оба порта опубликованы на хост. Эти два адреса задаёт цель `docker-run`.
-Адреса PostgreSQL, коллектора и Push (gRPC/HTTP) из `.env` переводятся с `localhost`
+Адреса PostgreSQL, коллектора, Kafka и Push (gRPC/HTTP) из `.env` переводятся с `localhost`
 на `host.docker.internal` для доступа из контейнера к окружению Docker Desktop.
+Для Kafka `docker-run` также задаёт `KAFKA_LOOPBACK_HOST=host.docker.internal`:
+клиент заменяет loopback-хосты из metadata брокера, сохраняя порты.
 Адрес прослушивания gRPC такой замене не подвергается.
 
 Порты хоста можно изменить, например:
@@ -614,3 +616,53 @@ Gauge восстанавливает значение из БД. В этом л�
 `exported_job="tripgo/trip-service"` из текущего коллектора курса.
 
 [Протокол проверок, скриншоты и примеры данных](docs/observability/verification.md).
+
+## Событие завершения поездки — ЛР4
+
+Общий для HTTP и gRPC usecase завершает поездку и записывает историю статуса
+в транзакции PostgreSQL. Только после успешного коммита создаётся один UUID
+`event_id` и вызывается publisher. Повторное завершение, ошибки сохранения
+и откат транзакции не публикуют событие.
+
+Настройки:
+
+| Переменная | Значение |
+|---|---|
+| `BROKER_BROKERS` | Обязательные bootstrap-адреса `host:port` через запятую; для ЛР4 обычно `localhost:24092` |
+| `TRIP_EVENTS_TOPIC` | Топик, по умолчанию `trip.events.v1`; создаётся окружением курса |
+| `KAFKA_LOOPBACK_HOST` | Необязательная замена только loopback-хостов Kafka при подключении из Docker; локально пусто |
+| `KAFKA_PUBLISH_TIMEOUT` | Бюджет публикации, по умолчанию `2s`; более ранняя отмена запроса сохраняется |
+
+Kafka-клиент franz-go создаётся один раз и подключается лениво. Недоступный
+брокер не мешает запуску API. Ключ Kafka — строковый UUID `trip_id`;
+заголовки `event_type=trip.completed`, `event_id` (тот же UUID, что в JSON),
+`content-type=application/json`. Тело содержит `event_id`, `event_type`,
+`trip_id`, `user_id`, `driver_id`, целочисленную цену `price` в рублях,
+`started_at`, `finished_at`, `occurred_at`. Время сериализуется в UTC RFC3339
+с сохранением дробной части секунд.
+
+Приложение не повторяет публикацию самостоятельно. Внутренние повторы franz-go
+ограничены контекстом вызова; клиент использует подтверждение всех ISR и
+идемпотентный producer. Разрешена отмена находящихся в полёте сообщений:
+таймаут не должен удерживать HTTP/gRPC запрос неопределённо долго.
+При потере подтверждения брокер уже мог сохранить событие, поэтому ошибка
+публикации не доказывает отсутствие сообщения и не даёт exactly-once гарантии.
+
+Ошибка кодирования или отправки даёт один Error-лог с `trip_id`, `event_id`,
+`event_type` и причиной, но завершённая поездка остаётся в БД, а клиент
+получает HTTP 200 / gRPC OK. **Есть окно потери между коммитом БД и отправкой
+в Kafka:** сбой процесса или брокера может оставить поездку без события.
+В ЛР4 это допустимо; outbox относится к следующей лабораторной.
+
+Publisher создаёт спан `publish` типа Producer с
+`messaging.destination.name` и передаёт W3C TraceContext через Kafka-заголовки.
+Метрики: `tripgo.events.published{event_type="trip.completed",result="ok|error"}`
+и `messaging.publish.duration` в секундах с `messaging.destination.name`.
+UUID не используются как метки метрик. При остановке сначала завершаются
+HTTP/gRPC запросы, затем producer выполняет flush в пределах shutdown-контекста
+и закрывается до отключения телеметрии.
+
+`make test-integration` проверяет настоящий Kafka: JSON, ключ и заголовки,
+публикацию после завершения через оба API и сохранение поездки при отказе
+брокера. Тестовый reader читает с текущих конечных offsets, не присоединяется
+к consumer group и не меняет её offsets; сообщения тестов остаются в топике.

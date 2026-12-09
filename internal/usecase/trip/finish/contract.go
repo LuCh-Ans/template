@@ -30,3 +30,7 @@ type txManager interface {
 type tripMetrics interface {
 	TripCompleted(ctx context.Context)
 }
+
+type completedEventPublisher interface {
+	PublishTripCompleted(context.Context, domain.TripCompletedEvent) error
+}

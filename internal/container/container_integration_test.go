@@ -125,11 +125,12 @@ func TestContainerPositionsPipelineAndShutdown(t *testing.T) {
 	}))
 	t.Cleanup(pushServer.Close)
 	cfg := config.Config{
+		Kafka:           testKafkaConfig(t),
 		HTTP:            config.HTTPConfig{Addr: testListenAddress, ReadTimeout: time.Second, ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second},
 		DB:              config.DBConfig{URL: database, MaxConns: 4, ConnectTimeout: time.Second, QueryTimeout: time.Second, MaxConnLifetime: time.Hour},
 		Telemetry:       config.TelemetryConfig{ServiceName: testServiceName, ServiceVersion: testServiceVersion, Endpoint: collector.URL, Protocol: testOTelProtocol, ExportTimeout: time.Second, BatchTimeout: time.Second},
 		Positions:       config.PositionsConfig{Workers: 1, QueueSize: 4, ScanBatchSize: 100, CheckInterval: 10 * time.Millisecond, StaleAfter: time.Hour},
-		Push:            config.PushConfig{Transport: "http", HTTPURL: pushServer.URL, RequestTimeout: 5 * time.Second},
+		Push:            config.PushConfig{Transport: config.PushTransportHTTP, HTTPURL: pushServer.URL, RequestTimeout: 5 * time.Second},
 		ShutdownTimeout: 5 * time.Second, IdempotencyTTL: time.Hour,
 	}
 	app, err := New(t.Context(), cfg)

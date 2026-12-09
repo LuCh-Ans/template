@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/LuCh-Ans/template/internal/config"
+	"github.com/LuCh-Ans/template/internal/gateway/tripevents"
 	grpcapi "github.com/LuCh-Ans/template/internal/grpc"
 	addpositiongrpc "github.com/LuCh-Ans/template/internal/grpc/trip/addposition"
 	creategrpc "github.com/LuCh-Ans/template/internal/grpc/trip/create"
@@ -24,6 +25,7 @@ import (
 	finishhttp "github.com/LuCh-Ans/template/internal/http/trip/finish"
 	gethttp "github.com/LuCh-Ans/template/internal/http/trip/get"
 	positionshttp "github.com/LuCh-Ans/template/internal/http/trip/positions"
+	"github.com/LuCh-Ans/template/internal/infra/kafka"
 	"github.com/LuCh-Ans/template/internal/infra/postgres"
 	"github.com/LuCh-Ans/template/internal/infra/postgres/transaction"
 	"github.com/LuCh-Ans/template/internal/infra/telemetry"
@@ -46,6 +48,7 @@ type Container struct {
 	positionRunner    *positions.Runner
 	positionPool      *positions.Pool
 	pushClient        positionPushClient
+	eventProducer     *kafka.Producer
 }
 
 func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
@@ -96,6 +99,15 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 		return nil, fmt.Errorf("initialize trip metrics: %w", err)
 	}
 	app.tripMetrics = tripMetrics
+	producer, err := kafka.NewProducer(cfg.Kafka)
+	if err != nil {
+		return nil, fmt.Errorf("initialize Kafka producer: %w", err)
+	}
+	app.eventProducer = producer
+	events, err := tripevents.New(producer, cfg.Kafka.EventsTopic)
+	if err != nil {
+		return nil, fmt.Errorf("initialize event publisher: %w", err)
+	}
 
 	createTrip := create.New(
 		logger,
@@ -111,6 +123,7 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 		tripMetrics,
 		txManager,
 		tripRepo,
+		events,
 		time.Now,
 	)
 
@@ -192,6 +205,9 @@ func (c *Container) Close(ctx context.Context) error {
 	}
 	if c.pushClient != nil {
 		c.pushClient.Close()
+	}
+	if c.eventProducer != nil {
+		err = errors.Join(err, c.eventProducer.Close(ctx))
 	}
 	// Финальный сбор gauge обращается к PostgreSQL
 	err = errors.Join(err, c.shutdownTelemetry(ctx))

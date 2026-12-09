@@ -80,6 +80,7 @@ func TestContainerGRPCPushPipelineAndShutdown(t *testing.T) {
 	}))
 	t.Cleanup(collector.Close)
 	cfg := config.Config{
+		Kafka:           testKafkaConfig(t),
 		HTTP:            config.HTTPConfig{Addr: testListenAddress, ReadHeaderTimeout: time.Second},
 		GRPC:            config.GRPCConfig{Addr: testListenAddress},
 		DB:              config.DBConfig{URL: isolatedDatabase(t), MaxConns: 4, ConnectTimeout: time.Second, QueryTimeout: time.Second, MaxConnLifetime: time.Hour},

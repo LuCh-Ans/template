@@ -28,6 +28,12 @@ import (
 
 type noopTripMetrics struct{}
 
+type noopCompletedPublisher struct{}
+
+func (noopCompletedPublisher) PublishTripCompleted(context.Context, domain.TripCompletedEvent) error {
+	return nil
+}
+
 func (noopTripMetrics) TripCreated(context.Context) {}
 
 func (noopTripMetrics) TripCompleted(context.Context) {}
@@ -153,11 +159,11 @@ func TestRepositoryLifecycle(t *testing.T) {
 		t.Fatalf("active before finish = %d, %v", count, err)
 	}
 	at := trip.StartedAt.Add(time.Minute)
-	completed, err := finish.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), noopTripMetrics{}, store.tx, store.repo, func() time.Time { return at }).FinishTrip(ctx, trip.ID)
+	completed, err := finish.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), noopTripMetrics{}, store.tx, store.repo, noopCompletedPublisher{}, func() time.Time { return at }).FinishTrip(ctx, trip.ID)
 	if err != nil || completed.Status != domain.StatusCompleted || completed.FinishedAt == nil || !completed.FinishedAt.Equal(at) {
 		t.Fatalf("finish = %#v, %v", completed, err)
 	}
-	if _, err := finish.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), noopTripMetrics{}, store.tx, store.repo, func() time.Time { return at.Add(time.Hour) }).FinishTrip(ctx, trip.ID); !errors.Is(err, domain.ErrTripCompleted) {
+	if _, err := finish.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), noopTripMetrics{}, store.tx, store.repo, noopCompletedPublisher{}, func() time.Time { return at.Add(time.Hour) }).FinishTrip(ctx, trip.ID); !errors.Is(err, domain.ErrTripCompleted) {
 		t.Fatalf("second finish error = %v", err)
 	}
 	if count, err := store.repo.CountActive(ctx); err != nil || count != 0 {
@@ -226,7 +232,7 @@ func TestRepositoryIdempotency(t *testing.T) {
 	assertRowCounts(t, store.pool, 1, 1, 1)
 
 	at := trip.StartedAt.Add(time.Minute)
-	if _, err := finish.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), noopTripMetrics{}, store.tx, store.repo, func() time.Time { return at }).FinishTrip(ctx, first.ID); err != nil {
+	if _, err := finish.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), noopTripMetrics{}, store.tx, store.repo, noopCompletedPublisher{}, func() time.Time { return at }).FinishTrip(ctx, first.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.pool.Exec(ctx, "UPDATE idempotency_keys SET created_at = now() - interval '2 hours' WHERE key = $1", key); err != nil {
@@ -247,7 +253,7 @@ func TestRepositoryConcurrentFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := trip.StartedAt.Add(time.Minute)
-	usecase := finish.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), noopTripMetrics{}, store.tx, store.repo, func() time.Time { return at })
+	usecase := finish.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), noopTripMetrics{}, store.tx, store.repo, noopCompletedPublisher{}, func() time.Time { return at })
 	const workers = 8
 	start := make(chan struct{})
 	results := make(chan error, workers)

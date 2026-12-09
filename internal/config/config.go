@@ -23,6 +23,7 @@ type Config struct {
 	Telemetry       TelemetryConfig
 	Positions       PositionsConfig
 	Push            PushConfig
+	Kafka           KafkaConfig
 }
 
 // Группирует все параметры HTTP сервера
@@ -124,6 +125,19 @@ func Load() (Config, error) {
 		},
 		ShutdownTimeout: l.duration("SHUTDOWN_TIMEOUT", "10s"),
 		IdempotencyTTL:  l.duration("IDEMPOTENCY_KEY_TTL", "24h"),
+		Kafka: KafkaConfig{
+			EventsTopic:    l.optional("TRIP_EVENTS_TOPIC", DefaultTripEventsTopic),
+			LoopbackHost:   l.optional("KAFKA_LOOPBACK_HOST", ""),
+			PublishTimeout: l.duration("KAFKA_PUBLISH_TIMEOUT", "2s"),
+		},
+	}
+	if brokers := l.optional("BROKER_BROKERS", ""); brokers != "" {
+		for _, broker := range strings.Split(brokers, ",") {
+			cfg.Kafka.Brokers = append(cfg.Kafka.Brokers, strings.TrimSpace(broker))
+		}
+	}
+	if err := cfg.Kafka.Validate(); err != nil {
+		l.fail(err)
 	}
 
 	if err := cfg.LogLevel.UnmarshalText([]byte(l.optional("LOG_LEVEL", "info"))); err != nil {
