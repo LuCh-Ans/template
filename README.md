@@ -9,6 +9,10 @@ HTTP API по контракту `contracts/openapi/trip-service.openapi.yaml`, 
 
 **Лабораторная работа 3** — координаты, выборка устаревших поездок, ограниченная приоритетная очередь, worker pool и HTTP Push. Протокол живых проверок, метрики и EXPLAIN — [docs/positions](docs/positions/verification.md).
 
+**Лабораторная работа 4 — в работе.** HTTP и gRPC запускаются вместе; реализован
+gRPC `GetTrip` над тем же usecase, что и HTTP. Остальные четыре RPC пока возвращают
+`UNIMPLEMENTED`. Kafka и перевод Push на gRPC ещё не подключены.
+
 ## Требования
 
 - Go 1.27+
@@ -37,7 +41,7 @@ make run                       # запускает сервис на :8080
 | `make migrate` | накатить миграции |
 | `make migrate-down` | откатить последнюю миграцию |
 | `make migrate-status` | состояние миграций |
-| `make generate` | сгенерировать OpenAPI и моки из `contract.go` |
+| `make generate` | сгенерировать OpenAPI, protobuf/gRPC и моки из `contract.go` |
 | `make test` | unit-тесты с `-race` и отчётом покрытия |
 | `make test-integration` | PostgreSQL и сквозной тест контейнера с HTTP Push, `-race`, два прогона |
 | `make lint` | проверка кода и границ слоёв через golangci-lint |
@@ -46,6 +50,42 @@ make run                       # запускает сервис на :8080
 | `make docker-run` | запустить образ рядом с PostgreSQL из `tripgoctl` на `:8080` |
 
 Makefile читает переменные из `.env` и экспортирует их в окружение запускаемых команд.
+
+## gRPC — первый этап ЛР4
+
+Для генерации нужен `protoc` (`brew install protobuf`), для ручных вызовов —
+`grpcurl` (`brew install grpcurl`). Go-плагины зафиксированы в `go.mod` как tools.
+Сгенерированные файлы лежат в `internal/generated/trip/v1` и
+`internal/generated/push/v1`; вручную они не редактируются.
+
+`GRPC_ADDR` — обязательный адрес входящего сервера, в `.env.example` — `:9091`.
+Локальный gRPC работает без TLS. После `make migrate` и `make run`:
+
+```bash
+grpcurl -plaintext localhost:9091 list
+grpcurl -plaintext -d '{"service":"tripgo.trip.v1.TripService"}' localhost:9091 grpc.health.v1.Health/Check
+grpcurl -plaintext -d "{\"trip_id\":\"$TRIP_ID\"}" localhost:9091 tripgo.trip.v1.TripService/GetTrip
+```
+
+`TRIP_ID` — UUID существующей поездки. Health сообщает готовность gRPC-транспорта;
+это не проверка доступности PostgreSQL. Reflection публикует описание сервиса.
+
+| Ошибка | gRPC-код |
+|---|---|
+| Валидация | `INVALID_ARGUMENT` |
+| Поездка не найдена | `NOT_FOUND` |
+| Поездка завершена | `FAILED_PRECONDITION` |
+| Водитель занят | `ALREADY_EXISTS` |
+| Остальное | `INTERNAL` с безопасным сообщением |
+
+Unary- и streaming-interceptor'ы перехватывают паники, пишут JSON-логи,
+создают серверные спаны и `rpc.server.duration` в секундах с атрибутами
+`rpc.method` и `rpc.grpc.status_code`. W3C TraceContext извлекается из metadata.
+Паника даёт `INTERNAL`, один Error-лог со стеком и не останавливает сервер.
+
+При SIGINT/SIGTERM HTTP Shutdown и gRPC GracefulStop запускаются одновременно.
+Инфраструктура закрывается после завершения запросов. Общий бюджет —
+`SHUTDOWN_TIMEOUT`; после его исчерпания gRPC Stop прерывает оставшиеся вызовы.
 
 ## Переменные окружения
 

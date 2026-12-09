@@ -13,6 +13,8 @@ import (
 
 	"github.com/LuCh-Ans/template/internal/config"
 	"github.com/LuCh-Ans/template/internal/gateway/push"
+	grpcapi "github.com/LuCh-Ans/template/internal/grpc"
+	getgrpc "github.com/LuCh-Ans/template/internal/grpc/trip/get"
 	httpapi "github.com/LuCh-Ans/template/internal/http"
 	"github.com/LuCh-Ans/template/internal/http/response"
 	createhttp "github.com/LuCh-Ans/template/internal/http/trip/create"
@@ -33,6 +35,7 @@ import (
 
 type Container struct {
 	Server            *http.Server
+	GRPCServer        *grpcapi.Server
 	Logger            *slog.Logger
 	pool              *pgxpool.Pool
 	shutdownTelemetry func(context.Context) error
@@ -162,6 +165,10 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 		WriteTimeout:      cfg.HTTP.WriteTimeout,
 		IdleTimeout:       cfg.HTTP.IdleTimeout,
 	}
+	app.GRPCServer, err = grpcapi.New(getgrpc.New(getTrip), logger)
+	if err != nil {
+		return nil, err
+	}
 
 	return app, nil
 }
@@ -171,10 +178,13 @@ func (c *Container) Start(ctx context.Context) error { return c.positionRunner.S
 
 func (c *Container) Close(ctx context.Context) error {
 	var err error
+	if c.GRPCServer != nil {
+		err = c.GRPCServer.Shutdown(ctx)
+	}
 	// main уже завершил входящие HTTP-запросы. Только теперь останавливаем сканер
-	// и дорабатываем очередь в оставшееся время общего SHUTDOWN_TIMEOUT.
+	// и дорабатываем очередь в оставшееся время общего SHUTDOWN_TIMEOUT
 	if c.positionRunner != nil {
-		err = c.positionRunner.Stop(ctx)
+		err = errors.Join(err, c.positionRunner.Stop(ctx))
 	}
 	if c.pushClient != nil {
 		c.pushClient.Close()

@@ -45,6 +45,7 @@ func TestTelemetryTiming(t *testing.T) {
 func setRequiredEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("HTTP_ADDR", ":8080")
+	t.Setenv("GRPC_ADDR", ":9091")
 	t.Setenv("DATABASE_URL", "postgres://localhost/test")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
 	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
@@ -115,6 +116,38 @@ func TestPositionConfig(t *testing.T) {
 			t.Setenv(tc.key, tc.value)
 			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), tc.key) {
 				t.Fatalf("error = %v, want %s", err, tc.key)
+			}
+		})
+	}
+}
+
+func TestGRPCConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		addr    string
+		wantErr bool
+	}{
+		{name: "configured", addr: ":9091"},
+		{name: "custom address", addr: "127.0.0.1:19091"},
+		{name: "missing address", addr: "", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("GRPC_ADDR", tc.addr)
+
+			cfg, err := config.Load()
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "GRPC_ADDR") {
+					t.Fatalf("error = %v, want GRPC_ADDR error", err)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.GRPC.Addr != tc.addr {
+				t.Fatalf("GRPC address = %q, want %q", cfg.GRPC.Addr, tc.addr)
 			}
 		})
 	}

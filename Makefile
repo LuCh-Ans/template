@@ -26,6 +26,18 @@ psql:
 generate:
 	@mkdir -p internal/generated
 	go tool oapi-codegen -config oapi-codegen.yaml contracts/openapi/trip-service.openapi.yaml
+	protoc \
+		--plugin=protoc-gen-go="$$(go tool -n protoc-gen-go)" \
+		--plugin=protoc-gen-go-grpc="$$(go tool -n protoc-gen-go-grpc)" \
+		--go_out=internal/generated \
+		--go_opt=paths=source_relative \
+		--go_opt=Mpush/v1/push.proto=github.com/LuCh-Ans/template/internal/generated/push/v1 \
+		--go-grpc_out=internal/generated \
+		--go-grpc_opt=paths=source_relative \
+		--go-grpc_opt=Mpush/v1/push.proto=github.com/LuCh-Ans/template/internal/generated/push/v1 \
+		-I contracts/proto \
+		contracts/proto/trip/v1/trip_service.proto \
+		contracts/proto/push/v1/push.proto
 	go generate ./internal/...
 
 test:
@@ -45,6 +57,7 @@ docker-run:
 		-e DATABASE_URL="$(subst localhost,host.docker.internal,$(DATABASE_URL))" \
 		-e OTEL_EXPORTER_OTLP_ENDPOINT="$(subst localhost,host.docker.internal,$(OTEL_EXPORTER_OTLP_ENDPOINT))" \
 		-e PUSH_HTTP_URL="$(subst localhost,host.docker.internal,$(PUSH_HTTP_URL))" \
+		-e GRPC_ADDR="$(subst localhost,host.docker.internal,$(GRPC_ADDR))" \
 		$(IMAGE)
 
 lint:

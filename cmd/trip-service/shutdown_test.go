@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -22,7 +23,7 @@ func TestShutdownDeadline(t *testing.T) {
 		started, release, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
 		result := make(chan error, 1)
 		go func() {
-			result <- shutdown(ctx, &http.Server{ReadHeaderTimeout: time.Second}, func(context.Context) error {
+			result <- shutdown(ctx, &http.Server{ReadHeaderTimeout: time.Second}, nil, func(context.Context) error {
 				close(started)
 				<-release // Имитируем Close, который не поддерживает отмену контекста.
 				close(finished)
@@ -53,7 +54,7 @@ func TestShutdownResult(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
 			called := false
-			err := shutdown(ctx, &http.Server{ReadHeaderTimeout: time.Second}, func(got context.Context) error {
+			err := shutdown(ctx, &http.Server{ReadHeaderTimeout: time.Second}, nil, func(got context.Context) error {
 				called = true
 				if got != ctx {
 					t.Error("shutdown context was replaced")
@@ -101,7 +102,7 @@ func TestShutdownWaitsForHTTPBeforeBackgroundComponents(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		result <- shutdown(ctx, server.Config, func(context.Context) error {
+		result <- shutdown(ctx, server.Config, nil, func(context.Context) error {
 			select {
 			case <-handlerDone:
 			default:
@@ -124,4 +125,42 @@ func TestShutdownWaitsForHTTPBeforeBackgroundComponents(t *testing.T) {
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestShutdownStopsTransportsTogetherAndWaitsForGRPC(t *testing.T) {
+	httpStopped, grpcStarted, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	releaseGRPC := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseGRPC()
+	server := &http.Server{ReadHeaderTimeout: time.Second}
+	server.RegisterOnShutdown(func() { close(httpStopped) })
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cleanupCalled := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		result <- shutdown(ctx, server, func(got context.Context) error {
+			if got != ctx {
+				t.Error("gRPC shutdown context was replaced")
+			}
+			close(grpcStarted)
+			<-release
+			return nil
+		}, func(context.Context) error {
+			close(cleanupCalled)
+			return nil
+		})
+	}()
+	<-grpcStarted
+	<-httpStopped
+	select {
+	case <-cleanupCalled:
+		t.Fatal("infrastructure closed before gRPC drained")
+	default:
+	}
+	releaseGRPC()
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	<-cleanupCalled
 }

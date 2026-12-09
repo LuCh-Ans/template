@@ -46,25 +46,30 @@ func run() (runErr error) {
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
-		if err := shutdown(shutdownCtx, srv, app.Close); err != nil {
+		if err := shutdown(shutdownCtx, srv, app.GRPCServer.Shutdown, app.Close); err != nil {
 			runErr = errors.Join(runErr, err)
 			return
 		}
 		logger.Info("service stopped")
 	}()
 
-	// Сигнал ОС сначала останавливает HTTP. Фоновые компоненты завершит app.Close
+	// Сигнал ОС сначала останавливает HTTP и gRPC. Фоновые компоненты завершит app.Close
 	// после обработки текущих запросов, поэтому они живут в отдельном контексте.
 	if err := app.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("start position workers: %w", err)
 	}
 
 	// Запуск сервера
-	serverErr := make(chan error, 1)
+	serverErr := make(chan error, 2)
 	go func() {
 		logger.Info("http server started", "addr", cfg.HTTP.Addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serverErr <- err
+			serverErr <- fmt.Errorf("http server: %w", err)
+		}
+	}()
+	go func() {
+		if err := app.GRPCServer.ListenAndServe(ctx, cfg.GRPC.Addr); err != nil {
+			serverErr <- fmt.Errorf("grpc server: %w", err)
 		}
 	}()
 
@@ -74,6 +79,6 @@ func run() (runErr error) {
 		logger.Info("shutdown signal received")
 		return nil
 	case err := <-serverErr:
-		return fmt.Errorf("http server: %w", err)
+		return err
 	}
 }

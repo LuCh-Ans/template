@@ -13,6 +13,7 @@ import (
 // Главный крнтейнер конфигурации приложения
 type Config struct {
 	HTTP            HTTPConfig
+	GRPC            GRPCConfig
 	DB              DBConfig
 	LogLevel        slog.Level
 	ShutdownTimeout time.Duration
@@ -29,6 +30,10 @@ type HTTPConfig struct {
 	ReadHeaderTimeout time.Duration
 	WriteTimeout      time.Duration
 	IdleTimeout       time.Duration
+}
+
+type GRPCConfig struct {
+	Addr string
 }
 
 // Группирует параметрв пула соединений с бд
@@ -75,6 +80,9 @@ func Load() (Config, error) {
 			ReadHeaderTimeout: l.duration("HTTP_READ_HEADER_TIMEOUT", "5s"),
 			WriteTimeout:      l.duration("HTTP_WRITE_TIMEOUT", "10s"),
 			IdleTimeout:       l.duration("HTTP_IDLE_TIMEOUT", "60s"),
+		},
+		GRPC: GRPCConfig{
+			Addr: l.required("GRPC_ADDR"),
 		},
 		DB: DBConfig{
 			URL:             l.required("DATABASE_URL"),

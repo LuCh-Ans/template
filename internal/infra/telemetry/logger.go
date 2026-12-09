@@ -8,7 +8,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// NewLogger создаёт JSON-логгер с корреляцией по контексту текущего спана.
+// NewLogger создаёт JSON-логгер с корреляцией по контексту текущего спана
 func NewLogger(out io.Writer, level slog.Level, service string) *slog.Logger {
 	handler := slog.NewJSONHandler(out, &slog.HandlerOptions{Level: level})
 	return slog.New(&traceHandler{Handler: handler}).With("service", service)
