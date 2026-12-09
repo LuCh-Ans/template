@@ -36,6 +36,8 @@ func TestTripMetrics(t *testing.T) {
 	metrics.TripCreated(t.Context())
 	metrics.TripCreated(t.Context())
 	metrics.TripCompleted(t.Context())
+	metrics.PositionSaved(t.Context())
+	metrics.PositionSaved(t.Context())
 
 	for _, count := range []int64{7, 3, 0} {
 		source.EXPECT().CountActive(gomock.Any()).Return(count, nil)
@@ -63,7 +65,7 @@ func TestTripMetrics(t *testing.T) {
 				}
 			}
 		}
-		for name, want := range map[string]int64{"tripgo.trips.created": 2, "tripgo.trips.completed": 1, "tripgo.trips.active": count} {
+		for name, want := range map[string]int64{"tripgo.trips.created": 2, "tripgo.trips.completed": 1, "tripgo.trips.active": count, "tripgo.positions.saved": 2} {
 			if got, ok := values[name]; !ok || got != want {
 				t.Fatalf("%s = %d (present=%v), want %d", name, got, ok, want)
 			}
@@ -87,5 +89,61 @@ func TestTripMetrics(t *testing.T) {
 	}
 	if err := reader.Collect(t.Context(), &data); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPositionCancellationCountsOutcomeWithoutDuration(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	previous := otel.GetMeterProvider()
+	otel.SetMeterProvider(provider)
+	t.Cleanup(func() {
+		otel.SetMeterProvider(previous)
+		if err := provider.Shutdown(t.Context()); err != nil {
+			t.Error(err)
+		}
+	})
+	source := NewMockactiveTripCounter(gomock.NewController(t))
+	source.EXPECT().CountActive(gomock.Any()).Return(int64(0), nil).AnyTimes()
+	metrics, err := telemetry.NewTripMetrics(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := metrics.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	metrics.PositionRequestCancelled(t.Context())
+	var data metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &data); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, scope := range data.ScopeMetrics {
+		for _, instrument := range scope.Metrics {
+			if instrument.Name == "tripgo.position_requests.duration" {
+				t.Fatal("cancelled task recorded Push duration")
+			}
+			if instrument.Name != "tripgo.position_requests" {
+				continue
+			}
+			found = true
+			if scope.Scope.Name != "trip-service/positions" {
+				t.Fatal("outcomes use different instrumentation scopes")
+			}
+			counter, ok := instrument.Data.(metricdata.Sum[int64])
+			if !ok || len(counter.DataPoints) != 1 {
+				t.Fatalf("counter=%+v", instrument)
+			}
+			point := counter.DataPoints[0]
+			result, _ := point.Attributes.Value("result")
+			if point.Value != 1 || result.AsString() != "cancelled" || point.Attributes.Len() != 1 {
+				t.Fatalf("point=%+v", point)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing cancelled counter")
 	}
 }

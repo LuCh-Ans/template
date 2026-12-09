@@ -34,7 +34,7 @@ test:
 	go tool cover -func=bin/coverage.out
 
 test-integration:
-	go test -race -tags=integration -count=2 ./internal/repository/...
+	go test -race -tags=integration -count=2 ./internal/repository/... ./internal/container/...
 
 docker-build:
 	docker build -f deploy/Dockerfile -t $(IMAGE) .
@@ -44,6 +44,7 @@ docker-run:
 		-e HTTP_ADDR=:8080 \
 		-e DATABASE_URL="$(subst localhost,host.docker.internal,$(DATABASE_URL))" \
 		-e OTEL_EXPORTER_OTLP_ENDPOINT="$(subst localhost,host.docker.internal,$(OTEL_EXPORTER_OTLP_ENDPOINT))" \
+		-e PUSH_HTTP_URL="$(subst localhost,host.docker.internal,$(PUSH_HTTP_URL))" \
 		$(IMAGE)
 
 lint:
