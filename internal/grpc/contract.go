@@ -5,6 +5,8 @@ package grpcapi
 import (
 	"context"
 
+	"google.golang.org/grpc"
+
 	tripv1 "github.com/LuCh-Ans/template/internal/generated/trip/v1"
 )
 
@@ -23,4 +25,9 @@ type positionAdder interface {
 }
 type positionLister interface {
 	ListPositions(context.Context, *tripv1.ListPositionsRequest) (*tripv1.ListPositionsResponse, error)
+}
+
+type positionWatcher interface {
+	WatchTripPositions(*tripv1.WatchTripPositionsRequest, grpc.ServerStreamingServer[tripv1.Position]) error
+	Close()
 }

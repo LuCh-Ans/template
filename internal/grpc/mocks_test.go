@@ -15,6 +15,7 @@ import (
 
 	tripv1 "github.com/LuCh-Ans/template/internal/generated/trip/v1"
 	gomock "go.uber.org/mock/gomock"
+	grpc "google.golang.org/grpc"
 )
 
 // MocktripGetter is a mock of tripGetter interface.
@@ -210,4 +211,54 @@ func (m *MockpositionLister) ListPositions(arg0 context.Context, arg1 *tripv1.Li
 func (mr *MockpositionListerMockRecorder) ListPositions(arg0, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListPositions", reflect.TypeOf((*MockpositionLister)(nil).ListPositions), arg0, arg1)
+}
+
+// MockpositionWatcher is a mock of positionWatcher interface.
+type MockpositionWatcher struct {
+	ctrl     *gomock.Controller
+	recorder *MockpositionWatcherMockRecorder
+	isgomock struct{}
+}
+
+// MockpositionWatcherMockRecorder is the mock recorder for MockpositionWatcher.
+type MockpositionWatcherMockRecorder struct {
+	mock *MockpositionWatcher
+}
+
+// NewMockpositionWatcher creates a new mock instance.
+func NewMockpositionWatcher(ctrl *gomock.Controller) *MockpositionWatcher {
+	mock := &MockpositionWatcher{ctrl: ctrl}
+	mock.recorder = &MockpositionWatcherMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockpositionWatcher) EXPECT() *MockpositionWatcherMockRecorder {
+	return m.recorder
+}
+
+// Close mocks base method.
+func (m *MockpositionWatcher) Close() {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "Close")
+}
+
+// Close indicates an expected call of Close.
+func (mr *MockpositionWatcherMockRecorder) Close() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Close", reflect.TypeOf((*MockpositionWatcher)(nil).Close))
+}
+
+// WatchTripPositions mocks base method.
+func (m *MockpositionWatcher) WatchTripPositions(arg0 *tripv1.WatchTripPositionsRequest, arg1 grpc.ServerStreamingServer[tripv1.Position]) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WatchTripPositions", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// WatchTripPositions indicates an expected call of WatchTripPositions.
+func (mr *MockpositionWatcherMockRecorder) WatchTripPositions(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WatchTripPositions", reflect.TypeOf((*MockpositionWatcher)(nil).WatchTripPositions), arg0, arg1)
 }

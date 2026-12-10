@@ -51,6 +51,7 @@ func TestFinishTrip(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			metrics := NewMocktripMetrics(ctrl)
 			events := NewMockcompletedEventPublisher(ctrl)
+			streams := NewMockpositionStreams(ctrl)
 			repo := NewMocktripRepository(ctrl)
 			tx := NewMocktxManager(ctrl)
 			ctx := t.Context()
@@ -60,6 +61,7 @@ func TestFinishTrip(t *testing.T) {
 			now := time.Date(2026, 11, 6, 12, 0, 0, 123456789, time.FixedZone("local", 3*3600))
 			at := now.UTC().Truncate(time.Microsecond)
 			id := uuid.New()
+			streams.EXPECT().Acquire(ctx, id).Return(func() {}, nil)
 			userID, driverID := uuid.New(), uuid.New()
 			current := domain.Trip{ID: id, UserID: userID, DriverID: driverID, Price: 1450, StartedAt: at.Add(-time.Hour), Status: tt.status}
 			completed := current
@@ -89,6 +91,11 @@ func TestFinishTrip(t *testing.T) {
 				}
 			}
 			if tt.wantErr == nil {
+				streams.EXPECT().FinishTrip(id).Do(func(uuid.UUID) {
+					if !committed {
+						t.Fatal("stream closed before commit")
+					}
+				})
 				events.EXPECT().PublishTripCompleted(ctx, gomock.Any()).DoAndReturn(func(gotCtx context.Context, event domain.TripCompletedEvent) error {
 					if !committed || gotCtx != ctx {
 						t.Fatal("publication before commit or with transaction context")
@@ -105,7 +112,7 @@ func TestFinishTrip(t *testing.T) {
 					}
 				})
 			}
-			got, err := finish.New(slog.New(slog.NewJSONHandler(&logs, nil)), metrics, tx, repo, events, func() time.Time { return now }).FinishTrip(ctx, id)
+			got, err := finish.New(slog.New(slog.NewJSONHandler(&logs, nil)), metrics, tx, repo, events, streams, func() time.Time { return now }).FinishTrip(ctx, id)
 			assertFinishLogs(t, logs.String(), got, publishedEventID, tt.wantErr, tt.publishErr)
 
 			if !errors.Is(err, tt.wantErr) {
@@ -157,5 +164,20 @@ func assertFinishLogs(t *testing.T, logs string, trip domain.Trip, publishedEven
 	eventID, _ := record["event_id"].(string)
 	if eventID != publishedEventID.String() {
 		t.Fatalf("event id missing: %v", record)
+	}
+}
+
+func TestFinishCancelledWhileWaitingForStreamGate(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	repo := NewMocktripRepository(ctrl)
+	tx := NewMocktxManager(ctrl)
+	metrics := NewMocktripMetrics(ctrl)
+	events := NewMockcompletedEventPublisher(ctrl)
+	streams := NewMockpositionStreams(ctrl)
+	id := uuid.New()
+	streams.EXPECT().Acquire(t.Context(), id).Return(nil, context.Canceled)
+	_, err := finish.New(slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), metrics, tx, repo, events, streams, time.Now).FinishTrip(t.Context(), id)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }

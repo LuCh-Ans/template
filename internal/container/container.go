@@ -21,6 +21,7 @@ import (
 	finishgrpc "github.com/LuCh-Ans/template/internal/grpc/trip/finish"
 	getgrpc "github.com/LuCh-Ans/template/internal/grpc/trip/get"
 	listpositionsgrpc "github.com/LuCh-Ans/template/internal/grpc/trip/listpositions"
+	watchpositionsgrpc "github.com/LuCh-Ans/template/internal/grpc/trip/watchpositions"
 	httpapi "github.com/LuCh-Ans/template/internal/http"
 	"github.com/LuCh-Ans/template/internal/http/response"
 	createhttp "github.com/LuCh-Ans/template/internal/http/trip/create"
@@ -32,11 +33,13 @@ import (
 	"github.com/LuCh-Ans/template/internal/infra/postgres/transaction"
 	"github.com/LuCh-Ans/template/internal/infra/telemetry"
 	triprepo "github.com/LuCh-Ans/template/internal/repository/trip"
+	positionstreams "github.com/LuCh-Ans/template/internal/stream/positions"
 	"github.com/LuCh-Ans/template/internal/usecase/trip/create"
 	"github.com/LuCh-Ans/template/internal/usecase/trip/finish"
 	"github.com/LuCh-Ans/template/internal/usecase/trip/get"
 	"github.com/LuCh-Ans/template/internal/usecase/trip/listpositions"
 	"github.com/LuCh-Ans/template/internal/usecase/trip/saveposition"
+	"github.com/LuCh-Ans/template/internal/usecase/trip/watchpositions"
 	"github.com/LuCh-Ans/template/internal/worker/positions"
 )
 
@@ -52,6 +55,7 @@ type Container struct {
 	pushClient        positionPushClient
 	eventProducer     *kafka.Producer
 	commandConsumer   *kafka.Consumer
+	positionStreams   *positionstreams.Hub
 }
 
 func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
@@ -128,6 +132,15 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("initialize command consumer: %w", err)
 	}
+	streams, err := positionstreams.New(cfg.WatchPositions.BufferSize)
+	if err != nil {
+		return nil, fmt.Errorf("initialize position streams: %w", err)
+	}
+	app.positionStreams = streams
+	watchHandler, err := watchpositionsgrpc.New(watchpositions.New(tripRepo, streams), cfg.WatchPositions.SendTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("initialize position watcher: %w", err)
+	}
 	getTrip := get.New(tripRepo)
 	finishTrip := finish.New(
 		logger,
@@ -135,6 +148,7 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 		txManager,
 		tripRepo,
 		events,
+		streams,
 		time.Now,
 	)
 
@@ -162,7 +176,7 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 		return nil, fmt.Errorf("initialize position scanner: %w", err)
 	}
 	app.positionRunner = positions.NewRunner(positionScanner, positionPool, positions.NewTicker(cfg.Positions.CheckInterval))
-	savePosition := saveposition.New(txManager, tripRepo, positionQueue, tripMetrics, time.Now)
+	savePosition := saveposition.New(txManager, tripRepo, positionQueue, tripMetrics, streams, time.Now)
 	listPositions := listpositions.New(tripRepo)
 	positionsHandler := positionshttp.New(savePosition, listPositions, responses)
 
@@ -193,6 +207,7 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 	app.GRPCServer, err = grpcapi.New(grpcapi.Handlers{
 		Create: creategrpc.New(createTrip), Get: getgrpc.New(getTrip), Finish: finishgrpc.New(finishTrip),
 		AddPosition: addpositiongrpc.New(savePosition), ListPositions: listpositionsgrpc.New(listPositions),
+		WatchPositions: watchHandler,
 	}, logger)
 	if err != nil {
 		return nil, err
@@ -213,6 +228,9 @@ func (c *Container) Close(ctx context.Context) error {
 	var err error
 	if c.GRPCServer != nil {
 		err = c.GRPCServer.Shutdown(ctx)
+	}
+	if c.positionStreams != nil {
+		c.positionStreams.Close()
 	}
 	// main уже завершил входящие HTTP-запросы. Только теперь останавливаем сканер
 	// и дорабатываем очередь в оставшееся время общего SHUTDOWN_TIMEOUT

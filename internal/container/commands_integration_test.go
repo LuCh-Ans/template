@@ -33,7 +33,8 @@ func commandTestAppWithKafka(t *testing.T, kafkaCfg config.KafkaConfig) (*Contai
 	}))
 	t.Cleanup(collector.Close)
 	cfg := config.Config{
-		Consumer: testConsumerConfig(t), Kafka: kafkaCfg, HTTP: config.HTTPConfig{Addr: testListenAddress, ReadHeaderTimeout: time.Second}, GRPC: config.GRPCConfig{Addr: testListenAddress},
+		WatchPositions: config.WatchPositionsConfig{BufferSize: 16, SendTimeout: time.Second},
+		Consumer:       testConsumerConfig(t), Kafka: kafkaCfg, HTTP: config.HTTPConfig{Addr: testListenAddress, ReadHeaderTimeout: time.Second}, GRPC: config.GRPCConfig{Addr: testListenAddress},
 		DB: config.DBConfig{URL: isolatedDatabase(t), MaxConns: 4, ConnectTimeout: time.Second, QueryTimeout: time.Second, MaxConnLifetime: time.Hour}, Telemetry: config.TelemetryConfig{ServiceName: testServiceName, ServiceVersion: testServiceVersion, Endpoint: collector.URL, Protocol: testOTelProtocol, ExportTimeout: time.Second, BatchTimeout: time.Second},
 		Positions: config.PositionsConfig{Workers: 1, QueueSize: 4, ScanBatchSize: 100, CheckInterval: time.Hour, StaleAfter: time.Hour}, Push: config.PushConfig{Transport: config.PushTransportHTTP, HTTPURL: collector.URL, RequestTimeout: time.Second}, ShutdownTimeout: 5 * time.Second, IdempotencyTTL: time.Hour,
 	}
@@ -58,7 +59,7 @@ func commandTestAppWithKafka(t *testing.T, kafkaCfg config.KafkaConfig) (*Contai
 func wireCommand(t *testing.T, topic string) *kgo.Record {
 	t.Helper()
 	driver := uuid.NewString()
-	body, err := json.Marshal(map[string]any{"command_id": uuid.NewString(), "user_id": uuid.NewString(), "driver_id": driver, "start_point": map[string]float64{"latitude": 59.9, "longitude": 30.3}, "end_point": map[string]float64{"latitude": 60, "longitude": 31}, "price": 1450, "issued_at": time.Now().UTC().Format(time.RFC3339Nano)})
+	body, err := json.Marshal(map[string]any{"command_id": uuid.NewString(), "user_id": uuid.NewString(), "driver_id": driver, "start_point": map[string]float64{testLatitudeField: 59.9, testLongitudeField: 30.3}, "end_point": map[string]float64{testLatitudeField: 60, testLongitudeField: 31}, "price": 1450, "issued_at": time.Now().UTC().Format(time.RFC3339Nano)})
 	if err != nil {
 		t.Fatal(err)
 	}

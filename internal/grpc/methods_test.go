@@ -2,10 +2,13 @@ package grpcapi_test
 
 import (
 	"context"
+	"errors"
+	"io"
 	"testing"
 	"time"
 
 	"go.uber.org/mock/gomock"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -19,7 +22,8 @@ func TestServerRegistersAllTripMethods(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	creator, getter, finisher := NewMocktripCreator(ctrl), NewMocktripGetter(ctrl), NewMocktripFinisher(ctrl)
 	adder, lister := NewMockpositionAdder(ctrl), NewMockpositionLister(ctrl)
-	_, conn, _ := startServerWithHandlers(t, grpcapi.Handlers{Create: creator, Get: getter, Finish: finisher, AddPosition: adder, ListPositions: lister}, testLogger())
+	watcher := NewMockpositionWatcher(ctrl)
+	_, conn, _ := startServerWithHandlers(t, grpcapi.Handlers{Create: creator, Get: getter, Finish: finisher, AddPosition: adder, ListPositions: lister, WatchPositions: watcher}, testLogger())
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	client := tripv1.NewTripServiceClient(conn)
@@ -66,6 +70,23 @@ func TestServerRegistersAllTripMethods(t *testing.T) {
 	listed, err := client.ListPositions(ctx, &tripv1.ListPositionsRequest{TripId: methodTripID, From: at, To: at, Limit: 2})
 	if err != nil || !proto.Equal(listed, positions) {
 		t.Fatalf("list=%v,error=%v", listed, err)
+	}
+	watcher.EXPECT().WatchTripPositions(gomock.Any(), gomock.Any()).DoAndReturn(func(request *tripv1.WatchTripPositionsRequest, stream grpc.ServerStreamingServer[tripv1.Position]) error {
+		if request.TripId != methodTripID {
+			t.Error("wrong watch request")
+		}
+		return stream.Send(position)
+	})
+	watched, err := client.WatchTripPositions(ctx, &tripv1.WatchTripPositionsRequest{TripId: methodTripID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamed, err := watched.Recv()
+	if err != nil || !proto.Equal(streamed, position) {
+		t.Fatalf("watch=%v,error=%v", streamed, err)
+	}
+	if _, err := watched.Recv(); !errors.Is(err, io.EOF) {
+		t.Fatal(err)
 	}
 	getter.EXPECT().GetTrip(gomock.Any(), gomock.Any()).Return(trip, nil)
 	got, err = client.GetTrip(ctx, &tripv1.GetTripRequest{TripId: methodTripID})

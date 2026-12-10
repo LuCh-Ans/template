@@ -43,12 +43,15 @@ func startServer(t *testing.T, getter *MocktripGetter, logger *slog.Logger) (*gr
 	ctrl := gomock.NewController(t)
 	return startServerWithHandlers(t, grpcapi.Handlers{
 		Get: getter, Create: NewMocktripCreator(ctrl), Finish: NewMocktripFinisher(ctrl),
-		AddPosition: NewMockpositionAdder(ctrl), ListPositions: NewMockpositionLister(ctrl),
+		AddPosition: NewMockpositionAdder(ctrl), ListPositions: NewMockpositionLister(ctrl), WatchPositions: NewMockpositionWatcher(ctrl),
 	}, logger)
 }
 
 func startServerWithHandlers(t *testing.T, handlers grpcapi.Handlers, logger *slog.Logger) (*grpcapi.Server, *grpc.ClientConn, <-chan struct{}) {
 	t.Helper()
+	if watcher, ok := handlers.WatchPositions.(*MockpositionWatcher); ok {
+		watcher.EXPECT().Close().Times(1)
+	}
 	server, err := grpcapi.New(handlers, logger)
 	if err != nil {
 		t.Fatal(err)

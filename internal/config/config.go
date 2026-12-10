@@ -14,6 +14,7 @@ import (
 
 // Главный крнтейнер конфигурации приложения
 type Config struct {
+	WatchPositions  WatchPositionsConfig
 	Consumer        ConsumerConfig
 	HTTP            HTTPConfig
 	GRPC            GRPCConfig
@@ -85,6 +86,7 @@ func Load() (Config, error) {
 	var l loader
 
 	cfg := Config{
+		WatchPositions: WatchPositionsConfig{BufferSize: int(l.positiveInteger("WATCH_POSITION_BUFFER_SIZE", "16")), SendTimeout: l.duration("WATCH_POSITION_SEND_TIMEOUT", "5s")},
 		HTTP: HTTPConfig{
 			Addr:              l.required("HTTP_ADDR"),
 			ReadTimeout:       l.duration("HTTP_READ_TIMEOUT", "10s"),
@@ -266,4 +268,9 @@ func (l *loader) validateHTTPURL(key, raw string) {
 	if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
 		l.fail(fmt.Errorf("%s must be an absolute HTTP or HTTPS URL", key))
 	}
+}
+
+type WatchPositionsConfig struct {
+	BufferSize  int
+	SendTimeout time.Duration
 }

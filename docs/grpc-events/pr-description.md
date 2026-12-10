@@ -7,8 +7,8 @@ Consumer вручную коммитит оффсеты после обрабо�
 параллелизмом и завершает текущее сообщение при shutdown.
 
 В README описаны контракты, env, маппинг ошибок, схема обработки команд и окно
-потери события между коммитом PostgreSQL и публикацией. Изменения create/finish
-usecase относятся к inbox и публикации событий; перевод Push на gRPC не менял
+потери события между коммитом PostgreSQL и публикацией. Изменения create/finish/saveposition
+usecase относятся к inbox, публикации событий и уведомлениям подписок после коммита; перевод Push на gRPC не менял
 интерфейс RequestPosition и логику worker pool.
 
 Проверки: генерация, линтер, unit- и интеграционные тесты дважды с -race;
@@ -33,4 +33,10 @@ W3C TraceContext через gRPC metadata и Kafka headers. В Jaeger подтв
 
 ![Сквозной трейс](https://raw.githubusercontent.com/LuCh-Ans/template/homework/04/docs/grpc-events/jaeger.jpg)
 
-WatchTripPositions не реализован.
+### Дополнительное задание: WatchTripPositions
+
+Добавлен server-streaming новых координат: несколько подписчиков, ограниченный
+буфер, таймаут отправки и отключение медленного клиента с RESOURCE_EXHAUSTED.
+Finish закрывает поток после сохранённых точек, shutdown закрывает подписки
+до GracefulStop. Уведомления публикуются только после успешного коммита HTTP/gRPC
+сохранения; добавлены тесты fan-out, отмены, медленного клиента и goleak.

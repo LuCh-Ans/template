@@ -25,6 +25,8 @@ import (
 )
 
 const (
+	testLatitudeField  = "latitude"
+	testLongitudeField = "longitude"
 	testListenAddress  = "127.0.0.1:0"
 	testOTelProtocol   = "http/protobuf"
 	testServiceVersion = "test"
@@ -38,6 +40,12 @@ func grpcTestApp(t *testing.T) (tripv1.TripServiceClient, *httptest.Server) {
 
 func grpcTestAppWithKafka(t *testing.T, kafkaConfig config.KafkaConfig) (tripv1.TripServiceClient, *httptest.Server) {
 	t.Helper()
+	client, server, _ := grpcTestAppWithContainer(t, kafkaConfig)
+	return client, server
+}
+
+func grpcTestAppWithContainer(t *testing.T, kafkaConfig config.KafkaConfig) (tripv1.TripServiceClient, *httptest.Server, *Container) {
+	t.Helper()
 	database := isolatedDatabase(t)
 	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/x-protobuf")
@@ -45,6 +53,7 @@ func grpcTestAppWithKafka(t *testing.T, kafkaConfig config.KafkaConfig) (tripv1.
 	}))
 	t.Cleanup(collector.Close)
 	cfg := config.Config{
+		WatchPositions:  config.WatchPositionsConfig{BufferSize: 16, SendTimeout: time.Second},
 		Consumer:        testConsumerConfig(t),
 		Kafka:           kafkaConfig,
 		HTTP:            config.HTTPConfig{Addr: testListenAddress, ReadHeaderTimeout: time.Second},
@@ -89,7 +98,7 @@ func grpcTestAppWithKafka(t *testing.T, kafkaConfig config.KafkaConfig) (tripv1.
 	})
 	httpServer := httptest.NewServer(app.Server.Handler)
 	t.Cleanup(httpServer.Close)
-	return tripv1.NewTripServiceClient(conn), httpServer
+	return tripv1.NewTripServiceClient(conn), httpServer, app
 }
 
 func TestContainerGRPCTripLifecycle(t *testing.T) {

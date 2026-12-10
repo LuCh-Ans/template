@@ -44,6 +44,8 @@ func TestTelemetryTiming(t *testing.T) {
 
 func setRequiredEnv(t *testing.T) {
 	t.Helper()
+	t.Setenv("WATCH_POSITION_BUFFER_SIZE", "")
+	t.Setenv("WATCH_POSITION_SEND_TIMEOUT", "")
 	t.Setenv("HTTP_ADDR", ":8080")
 	t.Setenv("GRPC_ADDR", ":9091")
 	t.Setenv("DATABASE_URL", "postgres://localhost/test")

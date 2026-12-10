@@ -80,6 +80,7 @@ func TestContainerGRPCPushPipelineAndShutdown(t *testing.T) {
 	}))
 	t.Cleanup(collector.Close)
 	cfg := config.Config{
+		WatchPositions:  config.WatchPositionsConfig{BufferSize: 16, SendTimeout: time.Second},
 		Consumer:        testConsumerConfig(t),
 		Kafka:           testKafkaConfig(t),
 		HTTP:            config.HTTPConfig{Addr: testListenAddress, ReadHeaderTimeout: time.Second},

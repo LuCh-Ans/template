@@ -19,24 +19,26 @@ import (
 const tripServiceName = "tripgo.trip.v1.TripService"
 
 type Server struct {
-	server   *grpc.Server
-	health   *health.Server
-	logger   *slog.Logger
-	stopOnce sync.Once
-	stopped  chan struct{}
+	server       *grpc.Server
+	health       *health.Server
+	logger       *slog.Logger
+	stopOnce     sync.Once
+	stopped      chan struct{}
+	closeStreams func()
 }
 
 type Handlers struct {
-	Create        tripCreator
-	Get           tripGetter
-	Finish        tripFinisher
-	AddPosition   positionAdder
-	ListPositions positionLister
+	Create         tripCreator
+	Get            tripGetter
+	Finish         tripFinisher
+	AddPosition    positionAdder
+	ListPositions  positionLister
+	WatchPositions positionWatcher
 }
 
 func New(handlers Handlers, logger *slog.Logger) (*Server, error) {
-	if handlers.Create == nil || handlers.Get == nil || handlers.Finish == nil || handlers.AddPosition == nil || handlers.ListPositions == nil {
-		return nil, fmt.Errorf("all five gRPC handlers are required")
+	if handlers.Create == nil || handlers.Get == nil || handlers.Finish == nil || handlers.AddPosition == nil || handlers.ListPositions == nil || handlers.WatchPositions == nil {
+		return nil, fmt.Errorf("all six gRPC handlers are required")
 	}
 	observer, err := newObserver(logger)
 	if err != nil {
@@ -52,7 +54,7 @@ func New(handlers Handlers, logger *slog.Logger) (*Server, error) {
 	healthServer.SetServingStatus(tripServiceName, healthv1.HealthCheckResponse_NOT_SERVING)
 	healthv1.RegisterHealthServer(transport, healthServer)
 	reflection.Register(transport)
-	return &Server{server: transport, health: healthServer, logger: logger, stopped: make(chan struct{})}, nil
+	return &Server{server: transport, health: healthServer, logger: logger, stopped: make(chan struct{}), closeStreams: handlers.WatchPositions.Close}, nil
 }
 
 func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
@@ -79,6 +81,7 @@ func (s *Server) Serve(listener net.Listener) error {
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.stopOnce.Do(func() {
 		s.health.Shutdown()
+		s.closeStreams()
 		go func() {
 			s.server.GracefulStop()
 			s.logger.Info("grpc server stopped")
@@ -117,4 +120,8 @@ func (s *tripService) AddPosition(ctx context.Context, request *tripv1.AddPositi
 
 func (s *tripService) ListPositions(ctx context.Context, request *tripv1.ListPositionsRequest) (*tripv1.ListPositionsResponse, error) {
 	return s.handlers.ListPositions.ListPositions(ctx, request)
+}
+
+func (s *tripService) WatchTripPositions(request *tripv1.WatchTripPositionsRequest, stream grpc.ServerStreamingServer[tripv1.Position]) error {
+	return s.handlers.WatchPositions.WatchTripPositions(request, stream)
 }
