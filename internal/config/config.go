@@ -4,15 +4,20 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
 // Главный крнтейнер конфигурации приложения
 type Config struct {
+	WatchPositions  WatchPositionsConfig
+	Consumer        ConsumerConfig
 	HTTP            HTTPConfig
+	GRPC            GRPCConfig
 	DB              DBConfig
 	LogLevel        slog.Level
 	ShutdownTimeout time.Duration
@@ -20,6 +25,7 @@ type Config struct {
 	Telemetry       TelemetryConfig
 	Positions       PositionsConfig
 	Push            PushConfig
+	Kafka           KafkaConfig
 }
 
 // Группирует все параметры HTTP сервера
@@ -29,6 +35,10 @@ type HTTPConfig struct {
 	ReadHeaderTimeout time.Duration
 	WriteTimeout      time.Duration
 	IdleTimeout       time.Duration
+}
+
+type GRPCConfig struct {
+	Addr string
 }
 
 // Группирует параметрв пула соединений с бд
@@ -50,9 +60,16 @@ type PositionsConfig struct {
 }
 
 type PushConfig struct {
+	Transport      string
 	HTTPURL        string
+	GRPCAddr       string
 	RequestTimeout time.Duration
 }
+
+const (
+	PushTransportGRPC = "grpc"
+	PushTransportHTTP = "http"
+)
 
 type TelemetryConfig struct {
 	ServiceName    string
@@ -69,12 +86,16 @@ func Load() (Config, error) {
 	var l loader
 
 	cfg := Config{
+		WatchPositions: WatchPositionsConfig{BufferSize: int(l.positiveInteger("WATCH_POSITION_BUFFER_SIZE", "16")), SendTimeout: l.duration("WATCH_POSITION_SEND_TIMEOUT", "5s")},
 		HTTP: HTTPConfig{
 			Addr:              l.required("HTTP_ADDR"),
 			ReadTimeout:       l.duration("HTTP_READ_TIMEOUT", "10s"),
 			ReadHeaderTimeout: l.duration("HTTP_READ_HEADER_TIMEOUT", "5s"),
 			WriteTimeout:      l.duration("HTTP_WRITE_TIMEOUT", "10s"),
 			IdleTimeout:       l.duration("HTTP_IDLE_TIMEOUT", "60s"),
+		},
+		GRPC: GRPCConfig{
+			Addr: l.required("GRPC_ADDR"),
 		},
 		DB: DBConfig{
 			URL:             l.required("DATABASE_URL"),
@@ -100,11 +121,39 @@ func Load() (Config, error) {
 			ScanBatchSize: int(l.positiveInteger("POSITION_SCAN_BATCH_SIZE", "100")),
 		},
 		Push: PushConfig{
-			HTTPURL:        l.required("PUSH_HTTP_URL"),
+			Transport:      l.optional("PUSH_TRANSPORT", PushTransportGRPC),
+			HTTPURL:        l.optional("PUSH_HTTP_URL", ""),
+			GRPCAddr:       l.optional("PUSH_GRPC_ADDR", ""),
 			RequestTimeout: l.duration("PUSH_REQUEST_TIMEOUT", "1s"),
 		},
 		ShutdownTimeout: l.duration("SHUTDOWN_TIMEOUT", "10s"),
 		IdempotencyTTL:  l.duration("IDEMPOTENCY_KEY_TTL", "24h"),
+		Consumer: ConsumerConfig{
+			CommandsTopic:     l.optional("TRIP_COMMANDS_TOPIC", "trip.commands.v1"),
+			DLQTopic:          l.optional("TRIP_COMMANDS_DLQ_TOPIC", "trip.commands.v1.dlq"),
+			Group:             l.optional("CONSUMER_GROUP", "trip-service"),
+			Workers:           int(l.positiveInteger("CONSUMER_WORKERS", "4")),
+			BatchSize:         int(l.positiveInteger("CONSUMER_BATCH_SIZE", "128")),
+			ProcessingTimeout: l.duration("CONSUMER_PROCESSING_TIMEOUT", "5s"),
+			CommitTimeout:     l.duration("CONSUMER_COMMIT_TIMEOUT", "2s"),
+			LagInterval:       l.duration("CONSUMER_LAG_INTERVAL", "1s"),
+		},
+		Kafka: KafkaConfig{
+			EventsTopic:    l.optional("TRIP_EVENTS_TOPIC", DefaultTripEventsTopic),
+			LoopbackHost:   l.optional("KAFKA_LOOPBACK_HOST", ""),
+			PublishTimeout: l.duration("KAFKA_PUBLISH_TIMEOUT", "2s"),
+		},
+	}
+	if brokers := l.optional("BROKER_BROKERS", ""); brokers != "" {
+		for _, broker := range strings.Split(brokers, ",") {
+			cfg.Kafka.Brokers = append(cfg.Kafka.Brokers, strings.TrimSpace(broker))
+		}
+	}
+	if err := cfg.Consumer.Validate(); err != nil {
+		l.fail(err)
+	}
+	if err := cfg.Kafka.Validate(); err != nil {
+		l.fail(err)
 	}
 
 	if err := cfg.LogLevel.UnmarshalText([]byte(l.optional("LOG_LEVEL", "info"))); err != nil {
@@ -122,12 +171,32 @@ func Load() (Config, error) {
 		l.fail(fmt.Errorf("OTEL_EXPORTER_OTLP_PROTOCOL must be http/protobuf, got %q", cfg.Telemetry.Protocol))
 	}
 	l.validateHTTPURL("OTEL_EXPORTER_OTLP_ENDPOINT", cfg.Telemetry.Endpoint)
-	l.validateHTTPURL("PUSH_HTTP_URL", cfg.Push.HTTPURL)
+	switch cfg.Push.Transport {
+	case PushTransportHTTP:
+		cfg.Push.HTTPURL = l.required("PUSH_HTTP_URL")
+		l.validateHTTPURL("PUSH_HTTP_URL", cfg.Push.HTTPURL)
+	case PushTransportGRPC:
+		cfg.Push.GRPCAddr = l.required("PUSH_GRPC_ADDR")
+		l.validateGRPCAddress("PUSH_GRPC_ADDR", cfg.Push.GRPCAddr)
+	default:
+		l.fail(fmt.Errorf("PUSH_TRANSPORT must be grpc or http, got %q", cfg.Push.Transport))
+	}
 
 	if len(l.errs) > 0 {
 		return Config{}, fmt.Errorf("invalid config: %w", errors.Join(l.errs...))
 	}
 	return cfg, nil
+}
+
+func (l *loader) validateGRPCAddress(key, address string) {
+	if address == "" {
+		return
+	}
+	host, port, err := net.SplitHostPort(address)
+	number, portErr := strconv.Atoi(port)
+	if err != nil || portErr != nil || host == "" || strings.ContainsAny(host, " \t\r\n") || number < 1 || number > 65535 {
+		l.fail(fmt.Errorf("%s must be host:port with a port in [1, 65535]", key))
+	}
 }
 
 // Хранит все ошибки, которые произошли при чтении переменных окружения
@@ -199,4 +268,9 @@ func (l *loader) validateHTTPURL(key, raw string) {
 	if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
 		l.fail(fmt.Errorf("%s must be an absolute HTTP or HTTPS URL", key))
 	}
+}
+
+type WatchPositionsConfig struct {
+	BufferSize  int
+	SendTimeout time.Duration
 }

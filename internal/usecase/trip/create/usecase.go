@@ -47,6 +47,7 @@ type CreateTripInput struct {
 	End            domain.Point
 	Price          int64
 	IdempotencyKey *uuid.UUID
+	CommandID      *uuid.UUID
 }
 
 // Создаёт поездку, created = false это повтор запроса с тем же Idempotency-Key
@@ -73,6 +74,16 @@ func (s *UseCase) CreateTrip(ctx context.Context, in CreateTripInput) (domain.Tr
 	)
 	// Вход в транзакцию
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		if in.CommandID != nil {
+			claimed, err := s.repo.ClaimCommand(ctx, *in.CommandID, newTrip.ID)
+			if err != nil {
+				return err
+			}
+			if !claimed {
+				result, err = s.repo.GetCommandTrip(ctx, *in.CommandID)
+				return err
+			}
+		}
 		if in.IdempotencyKey != nil {
 			hash := requestHash(in)
 			// Сначала занимаем ключ, параллельный запрос с тем же ключом будет ждать здесь
