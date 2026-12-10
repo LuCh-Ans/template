@@ -1,0 +1,6 @@
+{"time": "2026-12-10T02:27:14.340236+03:00", "level": "INFO", "msg": "shutdown signal received", "service": "trip-service"}
+{"time": "2026-12-10T02:27:14.340823+03:00", "level": "INFO", "msg": "grpc server stopped", "service": "trip-service"}
+{"time": "2026-12-10T02:27:14.340897+03:00", "level": "INFO", "msg": "position scanner stopped", "service": "trip-service"}
+{"time": "2026-12-10T02:27:14.3409+03:00", "level": "INFO", "msg": "command consumer stopped", "service": "trip-service"}
+{"time": "2026-12-10T02:27:14.340922+03:00", "level": "INFO", "msg": "position worker pool stopped", "service": "trip-service", "workers": 1}
+{"time": "2026-12-10T02:27:14.347614+03:00", "level": "INFO", "msg": "service stopped", "service": "trip-service"}

@@ -1,0 +1,178 @@
+{
+  "health_grpc": {
+    "status": "SERVING"
+  },
+  "reflection": [
+    "grpc.health.v1.Health",
+    "grpc.reflection.v1.ServerReflection",
+    "grpc.reflection.v1alpha.ServerReflection",
+    "tripgo.trip.v1.TripService"
+  ],
+  "http_get": {
+    "status": 200,
+    "body": {
+      "driver_id": "625bf497-09f8-402d-a815-79db086a95c3",
+      "end_point": {
+        "latitude": 59.929,
+        "longitude": 30.3626
+      },
+      "id": "bae7ab29-88d1-436f-bb17-a0bfeb8cf6a9",
+      "price": 1450,
+      "start_point": {
+        "latitude": 59.9398,
+        "longitude": 30.3146
+      },
+      "started_at": "2026-12-09T23:19:55.3993Z",
+      "status": "active",
+      "user_id": "61544d11-084f-41eb-b070-c73d11753d34"
+    }
+  },
+  "grpc_get": {
+    "id": "bae7ab29-88d1-436f-bb17-a0bfeb8cf6a9",
+    "userId": "61544d11-084f-41eb-b070-c73d11753d34",
+    "driverId": "625bf497-09f8-402d-a815-79db086a95c3",
+    "startPoint": {
+      "latitude": 59.9398,
+      "longitude": 30.3146
+    },
+    "endPoint": {
+      "latitude": 59.929,
+      "longitude": 30.3626
+    },
+    "price": "1450",
+    "status": "TRIP_STATUS_ACTIVE",
+    "startedAt": "2026-12-09T23:19:55.399300Z"
+  },
+  "http_finish": {
+    "status": 200,
+    "body": {
+      "driver_id": "625bf497-09f8-402d-a815-79db086a95c3",
+      "end_point": {
+        "latitude": 59.929,
+        "longitude": 30.3626
+      },
+      "finished_at": "2026-12-09T23:20:41.612152Z",
+      "id": "bae7ab29-88d1-436f-bb17-a0bfeb8cf6a9",
+      "price": 1450,
+      "start_point": {
+        "latitude": 59.9398,
+        "longitude": 30.3146
+      },
+      "started_at": "2026-12-09T23:19:55.3993Z",
+      "status": "completed",
+      "user_id": "61544d11-084f-41eb-b070-c73d11753d34"
+    }
+  },
+  "grpc_finish": {
+    "id": "838e1eff-17e4-4abd-ad93-986cc0cd0992",
+    "userId": "86d5602d-aa29-4409-a330-248adb9f4e05",
+    "driverId": "b458cb62-ecf9-43bc-a773-90db42715bac",
+    "startPoint": {
+      "latitude": 59.9398,
+      "longitude": 30.3146
+    },
+    "endPoint": {
+      "latitude": 59.929,
+      "longitude": 30.3626
+    },
+    "price": "1450",
+    "status": "TRIP_STATUS_COMPLETED",
+    "startedAt": "2026-12-09T23:20:00.430745Z",
+    "finishedAt": "2026-12-09T23:20:41.644788Z"
+  },
+  "http_create": {
+    "status": 201,
+    "body": {
+      "driver_id": "0ef4bd67-9f7b-4847-b211-a05a11388d38",
+      "end_point": {
+        "latitude": 60,
+        "longitude": 31
+      },
+      "id": "747c8f5b-8d88-435c-ad71-5b74a23c7604",
+      "price": 1450,
+      "start_point": {
+        "latitude": 59.9,
+        "longitude": 30.3
+      },
+      "started_at": "2026-12-09T23:20:41.649772Z",
+      "status": "active",
+      "user_id": "706739e3-0c9a-4032-b3af-c235b09ea86c"
+    }
+  },
+  "grpc_add_position": {
+    "id": "1",
+    "tripId": "747c8f5b-8d88-435c-ad71-5b74a23c7604",
+    "coordinates": {
+      "latitude": 59.91,
+      "longitude": 30.31
+    },
+    "recordedAt": "2026-12-09T23:20:41.651610Z"
+  },
+  "grpc_list_positions": {
+    "positions": [
+      {
+        "id": "1",
+        "tripId": "747c8f5b-8d88-435c-ad71-5b74a23c7604",
+        "coordinates": {
+          "latitude": 59.91,
+          "longitude": 30.31
+        },
+        "recordedAt": "2026-12-09T23:20:41.651610Z"
+      }
+    ]
+  },
+  "http_finish_extra": {
+    "status": 200,
+    "body": {
+      "driver_id": "0ef4bd67-9f7b-4847-b211-a05a11388d38",
+      "end_point": {
+        "latitude": 60,
+        "longitude": 31
+      },
+      "finished_at": "2026-12-09T23:20:41.684531Z",
+      "id": "747c8f5b-8d88-435c-ad71-5b74a23c7604",
+      "last_position_at": "2026-12-09T23:20:41.65161Z",
+      "price": 1450,
+      "start_point": {
+        "latitude": 59.9,
+        "longitude": 30.3
+      },
+      "started_at": "2026-12-09T23:20:41.649772Z",
+      "status": "completed",
+      "user_id": "706739e3-0c9a-4032-b3af-c235b09ea86c"
+    }
+  },
+  "grpc_create": {
+    "id": "956de10c-e6aa-4e92-aa11-92f9b0eab6d5",
+    "userId": "b934a5eb-b8d3-478d-9c49-19bc041d1689",
+    "driverId": "d92fa970-1aa0-4d08-b47b-4aa15fa86709",
+    "startPoint": {
+      "latitude": 59.9,
+      "longitude": 30.3
+    },
+    "endPoint": {
+      "latitude": 60,
+      "longitude": 31
+    },
+    "price": "1450",
+    "status": "TRIP_STATUS_ACTIVE",
+    "startedAt": "2026-12-09T23:20:41.700277Z"
+  },
+  "grpc_finish_extra": {
+    "id": "956de10c-e6aa-4e92-aa11-92f9b0eab6d5",
+    "userId": "b934a5eb-b8d3-478d-9c49-19bc041d1689",
+    "driverId": "d92fa970-1aa0-4d08-b47b-4aa15fa86709",
+    "startPoint": {
+      "latitude": 59.9,
+      "longitude": 30.3
+    },
+    "endPoint": {
+      "latitude": 60,
+      "longitude": 31
+    },
+    "price": "1450",
+    "status": "TRIP_STATUS_COMPLETED",
+    "startedAt": "2026-12-09T23:20:41.700277Z",
+    "finishedAt": "2026-12-09T23:20:41.717866Z"
+  }
+}

@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/LuCh-Ans/template/internal/config"
+	"github.com/LuCh-Ans/template/internal/consumer/tripcommands"
 	"github.com/LuCh-Ans/template/internal/gateway/tripevents"
 	grpcapi "github.com/LuCh-Ans/template/internal/grpc"
 	addpositiongrpc "github.com/LuCh-Ans/template/internal/grpc/trip/addposition"
@@ -49,6 +51,7 @@ type Container struct {
 	positionPool      *positions.Pool
 	pushClient        positionPushClient
 	eventProducer     *kafka.Producer
+	commandConsumer   *kafka.Consumer
 }
 
 func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
@@ -117,6 +120,14 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 		cfg.IdempotencyTTL,
 		time.Now,
 	)
+	commandHandler, err := tripcommands.New(createTrip, producer, cfg.Consumer.DLQTopic, logger, cfg.Consumer.ProcessingTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("initialize command handler: %w", err)
+	}
+	app.commandConsumer, err = kafka.NewConsumer(cfg.Kafka, cfg.Consumer, commandHandler, logger)
+	if err != nil {
+		return nil, fmt.Errorf("initialize command consumer: %w", err)
+	}
 	getTrip := get.New(tripRepo)
 	finishTrip := finish.New(
 		logger,
@@ -191,7 +202,12 @@ func New(ctx context.Context, cfg config.Config) (_ *Container, err error) {
 }
 
 // Start вызывается после успешной сборки контейнера с контекстом приложения.
-func (c *Container) Start(ctx context.Context) error { return c.positionRunner.Start(ctx) }
+func (c *Container) Start(ctx context.Context) error {
+	if err := c.positionRunner.Start(ctx); err != nil {
+		return err
+	}
+	return c.commandConsumer.Start(ctx)
+}
 
 func (c *Container) Close(ctx context.Context) error {
 	var err error
@@ -200,8 +216,18 @@ func (c *Container) Close(ctx context.Context) error {
 	}
 	// main уже завершил входящие HTTP-запросы. Только теперь останавливаем сканер
 	// и дорабатываем очередь в оставшееся время общего SHUTDOWN_TIMEOUT
+	var background sync.WaitGroup
+	stopErrors := make(chan error, 2)
 	if c.positionRunner != nil {
-		err = errors.Join(err, c.positionRunner.Stop(ctx))
+		background.Go(func() { stopErrors <- c.positionRunner.Stop(ctx) })
+	}
+	if c.commandConsumer != nil {
+		background.Go(func() { stopErrors <- c.commandConsumer.Stop(ctx) })
+	}
+	background.Wait()
+	close(stopErrors)
+	for stopErr := range stopErrors {
+		err = errors.Join(err, stopErr)
 	}
 	if c.pushClient != nil {
 		c.pushClient.Close()

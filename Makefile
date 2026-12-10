@@ -48,7 +48,7 @@ test:
 	go tool cover -func=bin/coverage.out
 
 test-integration:
-	go test -race -tags=integration -count=2 ./internal/repository/... ./internal/container/... ./internal/gateway/push/... ./internal/infra/kafka/... ./internal/gateway/tripevents/...
+	go test -race -tags=integration -count=2 ./internal/repository/... ./internal/container/... ./internal/gateway/push/... ./internal/infra/kafka/... ./internal/gateway/tripevents/... ./internal/consumer/...
 
 docker-build:
 	docker build -f deploy/Dockerfile -t $(IMAGE) .

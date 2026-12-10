@@ -56,7 +56,7 @@ func run() (runErr error) {
 	// Сигнал ОС сначала останавливает HTTP и gRPC. Фоновые компоненты завершит app.Close
 	// после обработки текущих запросов, поэтому они живут в отдельном контексте.
 	if err := app.Start(context.WithoutCancel(ctx)); err != nil {
-		return fmt.Errorf("start position workers: %w", err)
+		return fmt.Errorf("start background components: %w", err)
 	}
 
 	// Запуск сервера

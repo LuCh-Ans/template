@@ -12,6 +12,8 @@ import (
 )
 
 type tripRepository interface {
+	ClaimCommand(context.Context, uuid.UUID, uuid.UUID) (bool, error)
+	GetCommandTrip(context.Context, uuid.UUID) (domain.Trip, error)
 	Create(ctx context.Context, trip domain.Trip) error
 	GetByID(ctx context.Context, id uuid.UUID) (domain.Trip, error)
 	AddStatusChange(ctx context.Context, tripID uuid.UUID, from *domain.TripStatus, to domain.TripStatus, reason string) error

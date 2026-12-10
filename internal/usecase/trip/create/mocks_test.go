@@ -57,6 +57,21 @@ func (mr *MocktripRepositoryMockRecorder) AddStatusChange(ctx, tripID, from, to,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddStatusChange", reflect.TypeOf((*MocktripRepository)(nil).AddStatusChange), ctx, tripID, from, to, reason)
 }
 
+// ClaimCommand mocks base method.
+func (m *MocktripRepository) ClaimCommand(arg0 context.Context, arg1, arg2 uuid.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClaimCommand", arg0, arg1, arg2)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ClaimCommand indicates an expected call of ClaimCommand.
+func (mr *MocktripRepositoryMockRecorder) ClaimCommand(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimCommand", reflect.TypeOf((*MocktripRepository)(nil).ClaimCommand), arg0, arg1, arg2)
+}
+
 // ClaimIdempotencyKey mocks base method.
 func (m *MocktripRepository) ClaimIdempotencyKey(ctx context.Context, key uuid.UUID, requestHash string, tripID uuid.UUID, ttl time.Duration) (bool, error) {
 	m.ctrl.T.Helper()
@@ -99,6 +114,21 @@ func (m *MocktripRepository) GetByID(ctx context.Context, id uuid.UUID) (trip.Tr
 func (mr *MocktripRepositoryMockRecorder) GetByID(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByID", reflect.TypeOf((*MocktripRepository)(nil).GetByID), ctx, id)
+}
+
+// GetCommandTrip mocks base method.
+func (m *MocktripRepository) GetCommandTrip(arg0 context.Context, arg1 uuid.UUID) (trip.Trip, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetCommandTrip", arg0, arg1)
+	ret0, _ := ret[0].(trip.Trip)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetCommandTrip indicates an expected call of GetCommandTrip.
+func (mr *MocktripRepositoryMockRecorder) GetCommandTrip(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetCommandTrip", reflect.TypeOf((*MocktripRepository)(nil).GetCommandTrip), arg0, arg1)
 }
 
 // GetIdempotencyKey mocks base method.

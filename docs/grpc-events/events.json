@@ -1,0 +1,48 @@
+{
+  "838e1eff-17e4-4abd-ad93-986cc0cd0992": {
+    "headers": {
+      "content-type": "application/json",
+      "event_id": "1632061d-4b0a-4719-b29f-1d09068ac890",
+      "event_type": "trip.completed",
+      "traceparent": "00-ff60f3c6e900847afaf0a089fbaa3c3f-bfd0b957bd88ddd5-01"
+    },
+    "key": "838e1eff-17e4-4abd-ad93-986cc0cd0992",
+    "offset": 16,
+    "partition": 1,
+    "topic": "trip.events.v1",
+    "value": {
+      "driver_id": "b458cb62-ecf9-43bc-a773-90db42715bac",
+      "event_id": "1632061d-4b0a-4719-b29f-1d09068ac890",
+      "event_type": "trip.completed",
+      "finished_at": "2026-12-09T23:20:41.644788Z",
+      "occurred_at": "2026-12-09T23:20:41.647105Z",
+      "price": 1450,
+      "started_at": "2026-12-09T23:20:00.430745Z",
+      "trip_id": "838e1eff-17e4-4abd-ad93-986cc0cd0992",
+      "user_id": "86d5602d-aa29-4409-a330-248adb9f4e05"
+    }
+  },
+  "bae7ab29-88d1-436f-bb17-a0bfeb8cf6a9": {
+    "headers": {
+      "content-type": "application/json",
+      "event_id": "b3578823-c928-4ea3-9cf9-95d890df3f07",
+      "event_type": "trip.completed",
+      "traceparent": "00-1b1369cc2173ea48ecefc0f3fd547376-d01aee6eaa917f82-01"
+    },
+    "key": "bae7ab29-88d1-436f-bb17-a0bfeb8cf6a9",
+    "offset": 20,
+    "partition": 0,
+    "topic": "trip.events.v1",
+    "value": {
+      "driver_id": "625bf497-09f8-402d-a815-79db086a95c3",
+      "event_id": "b3578823-c928-4ea3-9cf9-95d890df3f07",
+      "event_type": "trip.completed",
+      "finished_at": "2026-12-09T23:20:41.612152Z",
+      "occurred_at": "2026-12-09T23:20:41.617064Z",
+      "price": 1450,
+      "started_at": "2026-12-09T23:19:55.3993Z",
+      "trip_id": "bae7ab29-88d1-436f-bb17-a0bfeb8cf6a9",
+      "user_id": "61544d11-084f-41eb-b070-c73d11753d34"
+    }
+  }
+}

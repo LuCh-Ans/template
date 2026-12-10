@@ -14,6 +14,7 @@ import (
 
 // Главный крнтейнер конфигурации приложения
 type Config struct {
+	Consumer        ConsumerConfig
 	HTTP            HTTPConfig
 	GRPC            GRPCConfig
 	DB              DBConfig
@@ -125,6 +126,16 @@ func Load() (Config, error) {
 		},
 		ShutdownTimeout: l.duration("SHUTDOWN_TIMEOUT", "10s"),
 		IdempotencyTTL:  l.duration("IDEMPOTENCY_KEY_TTL", "24h"),
+		Consumer: ConsumerConfig{
+			CommandsTopic:     l.optional("TRIP_COMMANDS_TOPIC", "trip.commands.v1"),
+			DLQTopic:          l.optional("TRIP_COMMANDS_DLQ_TOPIC", "trip.commands.v1.dlq"),
+			Group:             l.optional("CONSUMER_GROUP", "trip-service"),
+			Workers:           int(l.positiveInteger("CONSUMER_WORKERS", "4")),
+			BatchSize:         int(l.positiveInteger("CONSUMER_BATCH_SIZE", "128")),
+			ProcessingTimeout: l.duration("CONSUMER_PROCESSING_TIMEOUT", "5s"),
+			CommitTimeout:     l.duration("CONSUMER_COMMIT_TIMEOUT", "2s"),
+			LagInterval:       l.duration("CONSUMER_LAG_INTERVAL", "1s"),
+		},
 		Kafka: KafkaConfig{
 			EventsTopic:    l.optional("TRIP_EVENTS_TOPIC", DefaultTripEventsTopic),
 			LoopbackHost:   l.optional("KAFKA_LOOPBACK_HOST", ""),
@@ -135,6 +146,9 @@ func Load() (Config, error) {
 		for _, broker := range strings.Split(brokers, ",") {
 			cfg.Kafka.Brokers = append(cfg.Kafka.Brokers, strings.TrimSpace(broker))
 		}
+	}
+	if err := cfg.Consumer.Validate(); err != nil {
+		l.fail(err)
 	}
 	if err := cfg.Kafka.Validate(); err != nil {
 		l.fail(err)

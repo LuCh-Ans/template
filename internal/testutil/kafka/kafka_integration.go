@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"github.com/twmb/franz-go/pkg/kversion"
 
 	"github.com/LuCh-Ans/template/internal/config"
 )
@@ -111,4 +113,98 @@ func Read(t *testing.T, client *kgo.Client, keys ...string) map[string]*kgo.Reco
 		})
 	}
 	return found
+}
+
+// ConsumerConfig isolates both topics and the consumer group from the running app.
+func ConsumerConfig(t *testing.T) config.ConsumerConfig {
+	t.Helper()
+	cfg := Config(t)
+	client, err := kgo.NewClient(kgo.SeedBrokers(cfg.Brokers...), kgo.MaxVersions(kversion.V2_8_0()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")
+	result := config.ConsumerConfig{CommandsTopic: "test.commands." + suffix, DLQTopic: "test.dlq." + suffix, Group: "test-group-" + suffix, Workers: 2, BatchSize: 32, ProcessingTimeout: time.Second, CommitTimeout: 2 * time.Second, LagInterval: time.Second}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 10*time.Second)
+		defer cancel()
+		request := kmsg.NewPtrDeleteTopicsRequest()
+		request.TopicNames = []string{result.CommandsTopic, result.DLQTopic}
+		for _, name := range request.TopicNames {
+			entry := kmsg.NewDeleteTopicsRequestTopic()
+			entry.Topic = &name
+			request.Topics = append(request.Topics, entry)
+		}
+		response, err := client.Request(ctx, request)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if len(response.(*kmsg.DeleteTopicsResponse).Topics) != len(request.TopicNames) {
+			t.Error("delete response did not confirm every temporary topic")
+			return
+		}
+		for _, topic := range response.(*kmsg.DeleteTopicsResponse).Topics {
+			if topic.ErrorCode != 0 && topic.ErrorCode != kerr.UnknownTopicOrPartition.Code {
+				t.Error(kerr.ErrorForCode(topic.ErrorCode))
+			}
+		}
+	})
+	request := kmsg.NewPtrCreateTopicsRequest()
+	for _, name := range []string{result.CommandsTopic, result.DLQTopic} {
+		topic := kmsg.NewCreateTopicsRequestTopic()
+		topic.Topic = name
+		topic.NumPartitions = 3
+		topic.ReplicationFactor = 1
+		request.Topics = append(request.Topics, topic)
+	}
+	response, err := client.Request(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, topic := range response.(*kmsg.CreateTopicsResponse).Topics {
+		if topic.ErrorCode != 0 {
+			detail := ""
+			if topic.ErrorMessage != nil {
+				detail = *topic.ErrorMessage
+			}
+			t.Fatalf("create test topic %s: %v: %s", topic.Topic, kerr.ErrorForCode(topic.ErrorCode), detail)
+		}
+	}
+
+	return result
+}
+
+func WaitCommitted(t *testing.T, brokers []string, group, topic string, partition int32, offset int64) {
+	t.Helper()
+	client, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.MaxVersions(kversion.V2_8_0()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	request := kmsg.NewPtrOffsetFetchRequest()
+	request.Group = group
+	request.Topics = []kmsg.OffsetFetchRequestTopic{{Topic: topic, Partitions: []int32{partition}}}
+	for ctx.Err() == nil {
+		response, err := client.Request(ctx, request)
+		if err != nil {
+			if ctx.Err() != nil {
+				break
+			}
+			t.Fatal(err)
+		}
+		for _, topic := range response.(*kmsg.OffsetFetchResponse).Topics {
+			for _, part := range topic.Partitions {
+				if part.Partition == partition && part.ErrorCode == 0 && part.Offset >= offset {
+					return
+				}
+			}
+		}
+	}
+	t.Fatalf("group did not commit %s/%d offset %d: %v", topic, partition, offset, ctx.Err())
 }

@@ -45,6 +45,7 @@ func grpcTestAppWithKafka(t *testing.T, kafkaConfig config.KafkaConfig) (tripv1.
 	}))
 	t.Cleanup(collector.Close)
 	cfg := config.Config{
+		Consumer:        testConsumerConfig(t),
 		Kafka:           kafkaConfig,
 		HTTP:            config.HTTPConfig{Addr: testListenAddress, ReadHeaderTimeout: time.Second},
 		GRPC:            config.GRPCConfig{Addr: testListenAddress},

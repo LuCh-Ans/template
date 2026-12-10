@@ -125,6 +125,7 @@ func TestContainerPositionsPipelineAndShutdown(t *testing.T) {
 	}))
 	t.Cleanup(pushServer.Close)
 	cfg := config.Config{
+		Consumer:        testConsumerConfig(t),
 		Kafka:           testKafkaConfig(t),
 		HTTP:            config.HTTPConfig{Addr: testListenAddress, ReadTimeout: time.Second, ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second},
 		DB:              config.DBConfig{URL: database, MaxConns: 4, ConnectTimeout: time.Second, QueryTimeout: time.Second, MaxConnLifetime: time.Hour},

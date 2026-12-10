@@ -49,6 +49,9 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://localhost/test")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
 	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+	for _, key := range []string{"TRIP_COMMANDS_TOPIC", "TRIP_COMMANDS_DLQ_TOPIC", "CONSUMER_GROUP", "CONSUMER_WORKERS", "CONSUMER_BATCH_SIZE", "CONSUMER_PROCESSING_TIMEOUT", "CONSUMER_COMMIT_TIMEOUT", "CONSUMER_LAG_INTERVAL"} {
+		t.Setenv(key, "")
+	}
 	t.Setenv("KAFKA_LOOPBACK_HOST", "")
 	t.Setenv(testBrokersKey, testKafkaBrokers)
 	t.Setenv(testTopicKey, "trip.events.v1")

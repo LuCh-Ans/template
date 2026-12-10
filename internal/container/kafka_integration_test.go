@@ -112,3 +112,8 @@ func finishOverBothTransports(t *testing.T, client tripv1.TripServiceClient, ser
 	}
 	return finished
 }
+
+func testConsumerConfig(t *testing.T) config.ConsumerConfig {
+	t.Helper()
+	return kafkatest.ConsumerConfig(t)
+}
