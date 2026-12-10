@@ -12,6 +12,5 @@ import (
 
 type positionRepository interface {
 	GetByID(ctx context.Context, id uuid.UUID) (domain.Trip, error)
-	ListPositions(ctx context.Context, id uuid.UUID) ([]domain.Position, error)
-	ListPositionsFiltered(ctx context.Context, id uuid.UUID, filter domain.PositionFilter) ([]domain.Position, error)
+	ListPositions(ctx context.Context, id uuid.UUID, filter domain.PositionFilter) ([]domain.Position, error)
 }

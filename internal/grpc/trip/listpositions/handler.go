@@ -22,7 +22,7 @@ func (h *Handler) ListPositions(ctx context.Context, request *tripv1.ListPositio
 	if err != nil {
 		return nil, response.Error(err)
 	}
-	positions, err := h.usecase.ListPositionsFiltered(ctx, id, filter)
+	positions, err := h.usecase.ListPositions(ctx, id, filter)
 	if err != nil {
 		return nil, response.Error(err)
 	}

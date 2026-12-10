@@ -56,7 +56,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request, id api.TripId) 
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request, id api.TripId) {
-	points, err := h.lister.ListPositions(r.Context(), id)
+	points, err := h.lister.ListPositions(r.Context(), id, domain.PositionFilter{})
 	if err != nil {
 		h.responses.Error(w, r, err)
 		return

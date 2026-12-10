@@ -24,7 +24,7 @@ func testKafkaConfig(t *testing.T) config.KafkaConfig { t.Helper(); return kafka
 func TestContainerFinishPublishesCommittedEvents(t *testing.T) {
 	cfg := testKafkaConfig(t)
 	reader := kafkatest.Reader(t, cfg)
-	client, server := grpcTestAppWithKafka(t, cfg)
+	client, server, _ := grpcTestApp(t, cfg)
 	finished := finishOverBothTransports(t, client, server)
 	records := kafkatest.Read(t, reader, finished[0].Id, finished[1].Id)
 	for _, trip := range finished {
@@ -71,7 +71,7 @@ func TestContainerFinishSurvivesKafkaFailure(t *testing.T) {
 	cfg := testKafkaConfig(t)
 	cfg.Brokers = []string{address}
 	cfg.PublishTimeout = 100 * time.Millisecond
-	client, server := grpcTestAppWithKafka(t, cfg)
+	client, server, _ := grpcTestApp(t, cfg)
 	finishOverBothTransports(t, client, server)
 }
 

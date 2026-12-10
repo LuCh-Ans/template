@@ -1,5 +1,3 @@
-//go:generate go tool mockgen -source=contract.go -destination=mocks_test.go -package=addposition_test
-
 package addposition
 
 import (

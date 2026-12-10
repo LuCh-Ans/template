@@ -58,11 +58,7 @@ func (r *TripRepository) InsertPosition(ctx context.Context, position domain.Pos
 	return position, nil
 }
 
-func (r *TripRepository) ListPositions(ctx context.Context, id uuid.UUID) ([]domain.Position, error) {
-	return r.ListPositionsFiltered(ctx, id, domain.PositionFilter{})
-}
-
-func (r *TripRepository) ListPositionsFiltered(ctx context.Context, id uuid.UUID, filter domain.PositionFilter) ([]domain.Position, error) {
+func (r *TripRepository) ListPositions(ctx context.Context, id uuid.UUID, filter domain.PositionFilter) ([]domain.Position, error) {
 	query := psql.Select("id", "trip_id", "latitude", "longitude", "recorded_at").
 		From("trip_positions").Where(sq.Eq{"trip_id": id}).OrderBy("recorded_at ASC", "id ASC")
 	if filter.From != nil {

@@ -15,5 +15,5 @@ type positionSaver interface {
 }
 
 type positionLister interface {
-	ListPositions(ctx context.Context, id uuid.UUID) ([]domain.Position, error)
+	ListPositions(ctx context.Context, id uuid.UUID, filter domain.PositionFilter) ([]domain.Position, error)
 }

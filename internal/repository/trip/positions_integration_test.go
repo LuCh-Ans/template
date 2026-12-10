@@ -170,13 +170,13 @@ func TestListPositions(t *testing.T) {
 
 	trip := integrationTrip()
 	useCase := listpositions.New(store.repo)
-	if _, err := useCase.ListPositions(ctx, trip.ID); !errors.Is(err, domain.ErrTripNotFound) {
+	if _, err := useCase.ListPositions(ctx, trip.ID, domain.PositionFilter{}); !errors.Is(err, domain.ErrTripNotFound) {
 		t.Fatalf("missing trip: %v", err)
 	}
 	if err := store.repo.Create(ctx, trip); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := useCase.ListPositions(ctx, trip.ID); err != nil || got == nil || len(got) != 0 {
+	if got, err := useCase.ListPositions(ctx, trip.ID, domain.PositionFilter{}); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("empty route = %+v, %v, want a non-nil empty slice", got, err)
 	}
 
@@ -201,7 +201,7 @@ func TestListPositions(t *testing.T) {
 		t.Fatalf("FinishActive = %v, %v", updated, err)
 	}
 
-	got, err := useCase.ListPositions(ctx, trip.ID)
+	got, err := useCase.ListPositions(ctx, trip.ID, domain.PositionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}

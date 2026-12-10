@@ -13,7 +13,7 @@ import (
 	"github.com/LuCh-Ans/template/internal/usecase/trip/listpositions"
 )
 
-func TestListPositionsFilteredBoundariesAndLimit(t *testing.T) {
+func TestListPositionsBoundariesAndLimit(t *testing.T) {
 	store := newIntegrationStore(t)
 	trip, other := integrationTrip(), integrationTrip()
 	for _, value := range []domain.Trip{trip, other} {
@@ -49,7 +49,7 @@ func TestListPositionsFilteredBoundariesAndLimit(t *testing.T) {
 		{"empty", trip.ID, domain.PositionFilter{From: &missing}, []domain.Position{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := listpositions.New(store.repo).ListPositionsFiltered(t.Context(), tc.id, tc.filter)
+			got, err := listpositions.New(store.repo).ListPositions(t.Context(), tc.id, tc.filter)
 			if err != nil || got == nil || !slices.Equal(got, tc.want) {
 				t.Fatalf("positions=%v,error=%v,want %v", got, err, tc.want)
 			}

@@ -74,43 +74,13 @@ func TestContainerGRPCPushPipelineAndShutdown(t *testing.T) {
 	defer releasePush()
 	stub := &pipelinePushStub{received: make(chan *pushv1.SendPushRequest, 1), release: release}
 	address := startPipelinePush(t, stub)
-	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/x-protobuf")
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(collector.Close)
-	cfg := config.Config{
-		WatchPositions:  config.WatchPositionsConfig{BufferSize: 16, SendTimeout: time.Second},
-		Consumer:        testConsumerConfig(t),
-		Kafka:           testKafkaConfig(t),
-		HTTP:            config.HTTPConfig{Addr: testListenAddress, ReadHeaderTimeout: time.Second},
-		GRPC:            config.GRPCConfig{Addr: testListenAddress},
-		DB:              config.DBConfig{URL: isolatedDatabase(t), MaxConns: 4, ConnectTimeout: time.Second, QueryTimeout: time.Second, MaxConnLifetime: time.Hour},
-		Telemetry:       config.TelemetryConfig{ServiceName: testServiceName, ServiceVersion: testServiceVersion, Endpoint: collector.URL, Protocol: testOTelProtocol, ExportTimeout: time.Second, BatchTimeout: time.Second},
-		Positions:       config.PositionsConfig{Workers: 1, QueueSize: 4, ScanBatchSize: 100, CheckInterval: 10 * time.Millisecond, StaleAfter: time.Second},
-		Push:            config.PushConfig{Transport: "grpc", GRPCAddr: address, RequestTimeout: 5 * time.Second},
-		ShutdownTimeout: 5 * time.Second, IdempotencyTTL: time.Hour,
-	}
-	app, err := New(t.Context(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var closeOnce sync.Once
-	var closeErr error
-	closeApp := func() {
-		closeOnce.Do(func() {
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), cfg.ShutdownTimeout)
-			defer cancel()
-			closeErr = app.Close(ctx)
-		})
-	}
-	t.Cleanup(func() {
-		releasePush()
-		closeApp()
-		if closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
+	cfg := testAppConfig(t, testKafkaConfig(t))
+	cfg.Positions.CheckInterval = 10 * time.Millisecond
+	cfg.Positions.StaleAfter = time.Second
+	cfg.Push = config.PushConfig{Transport: config.PushTransportGRPC, GRPCAddr: address, RequestTimeout: 5 * time.Second}
+	app, closeApp := newTestApp(t, cfg)
+	// On an early failure release Push before the app cleanup waits for workers.
+	t.Cleanup(releasePush)
 	repo := triprepo.NewTripRepository(transaction.NewTxManager(app.pool, time.Second), time.Second)
 	trip := integrationPipelineTrip()
 	if err := repo.Create(t.Context(), trip); err != nil {
@@ -153,8 +123,8 @@ func TestContainerGRPCPushPipelineAndShutdown(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("gRPC Push did not drain during shutdown")
 	}
-	if closeErr != nil || !stub.accepted.Load() || app.pool.Stat().TotalConns() != 0 {
-		t.Fatalf("shutdown=%v,accepted=%v,connections=%d", closeErr, stub.accepted.Load(), app.pool.Stat().TotalConns())
+	if !stub.accepted.Load() || app.pool.Stat().TotalConns() != 0 {
+		t.Fatalf("accepted=%v,connections=%d", stub.accepted.Load(), app.pool.Stat().TotalConns())
 	}
 }
 

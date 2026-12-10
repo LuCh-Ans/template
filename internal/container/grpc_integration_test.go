@@ -33,48 +33,9 @@ const (
 	testServiceName    = "trip-service"
 )
 
-func grpcTestApp(t *testing.T) (tripv1.TripServiceClient, *httptest.Server) {
+func grpcTestApp(t *testing.T, kafkaConfig config.KafkaConfig) (tripv1.TripServiceClient, *httptest.Server, *Container) {
 	t.Helper()
-	return grpcTestAppWithKafka(t, testKafkaConfig(t))
-}
-
-func grpcTestAppWithKafka(t *testing.T, kafkaConfig config.KafkaConfig) (tripv1.TripServiceClient, *httptest.Server) {
-	t.Helper()
-	client, server, _ := grpcTestAppWithContainer(t, kafkaConfig)
-	return client, server
-}
-
-func grpcTestAppWithContainer(t *testing.T, kafkaConfig config.KafkaConfig) (tripv1.TripServiceClient, *httptest.Server, *Container) {
-	t.Helper()
-	database := isolatedDatabase(t)
-	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/x-protobuf")
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(collector.Close)
-	cfg := config.Config{
-		WatchPositions:  config.WatchPositionsConfig{BufferSize: 16, SendTimeout: time.Second},
-		Consumer:        testConsumerConfig(t),
-		Kafka:           kafkaConfig,
-		HTTP:            config.HTTPConfig{Addr: testListenAddress, ReadHeaderTimeout: time.Second},
-		GRPC:            config.GRPCConfig{Addr: testListenAddress},
-		DB:              config.DBConfig{URL: database, MaxConns: 4, ConnectTimeout: time.Second, QueryTimeout: time.Second, MaxConnLifetime: time.Hour},
-		Telemetry:       config.TelemetryConfig{ServiceName: testServiceName, ServiceVersion: testServiceVersion, Endpoint: collector.URL, Protocol: testOTelProtocol, ExportTimeout: time.Second, BatchTimeout: time.Second},
-		Positions:       config.PositionsConfig{Workers: 1, QueueSize: 4, ScanBatchSize: 100, CheckInterval: time.Hour, StaleAfter: time.Hour},
-		Push:            config.PushConfig{Transport: config.PushTransportHTTP, HTTPURL: collector.URL, RequestTimeout: time.Second},
-		ShutdownTimeout: 5 * time.Second, IdempotencyTTL: time.Hour,
-	}
-	app, err := New(t.Context(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
-		defer cancel()
-		if err := app.Close(ctx); err != nil {
-			t.Error(err)
-		}
-	})
+	app, _ := newTestApp(t, testAppConfig(t, kafkaConfig))
 	listener := bufconn.Listen(1 << 20)
 	done := make(chan error, 1)
 	go func() { done <- app.GRPCServer.Serve(listener) }()
@@ -102,7 +63,7 @@ func grpcTestAppWithContainer(t *testing.T, kafkaConfig config.KafkaConfig) (tri
 }
 
 func TestContainerGRPCTripLifecycle(t *testing.T) {
-	client, httpServer := grpcTestApp(t)
+	client, httpServer, _ := grpcTestApp(t, testKafkaConfig(t))
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	request := &tripv1.CreateTripRequest{UserId: uuid.NewString(), DriverId: uuid.NewString(), StartPoint: &tripv1.Coordinates{}, EndPoint: &tripv1.Coordinates{Latitude: 59.9, Longitude: 30.3}, Price: 1450}

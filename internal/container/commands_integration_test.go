@@ -9,52 +9,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	"github.com/LuCh-Ans/template/internal/config"
 	kafkatest "github.com/LuCh-Ans/template/internal/testutil/kafka"
 )
-
-func commandTestApp(t *testing.T) (*Container, config.Config, func()) {
-	t.Helper()
-	return commandTestAppWithKafka(t, testKafkaConfig(t))
-}
-
-func commandTestAppWithKafka(t *testing.T, kafkaCfg config.KafkaConfig) (*Container, config.Config, func()) {
-	t.Helper()
-	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/x-protobuf")
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(collector.Close)
-	cfg := config.Config{
-		WatchPositions: config.WatchPositionsConfig{BufferSize: 16, SendTimeout: time.Second},
-		Consumer:       testConsumerConfig(t), Kafka: kafkaCfg, HTTP: config.HTTPConfig{Addr: testListenAddress, ReadHeaderTimeout: time.Second}, GRPC: config.GRPCConfig{Addr: testListenAddress},
-		DB: config.DBConfig{URL: isolatedDatabase(t), MaxConns: 4, ConnectTimeout: time.Second, QueryTimeout: time.Second, MaxConnLifetime: time.Hour}, Telemetry: config.TelemetryConfig{ServiceName: testServiceName, ServiceVersion: testServiceVersion, Endpoint: collector.URL, Protocol: testOTelProtocol, ExportTimeout: time.Second, BatchTimeout: time.Second},
-		Positions: config.PositionsConfig{Workers: 1, QueueSize: 4, ScanBatchSize: 100, CheckInterval: time.Hour, StaleAfter: time.Hour}, Push: config.PushConfig{Transport: config.PushTransportHTTP, HTTPURL: collector.URL, RequestTimeout: time.Second}, ShutdownTimeout: 5 * time.Second, IdempotencyTTL: time.Hour,
-	}
-	app, err := New(t.Context(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var once sync.Once
-	closeApp := func() {
-		once.Do(func() {
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), cfg.ShutdownTimeout)
-			defer cancel()
-			if err := app.Close(ctx); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-	t.Cleanup(closeApp)
-	return app, cfg, closeApp
-}
 
 func wireCommand(t *testing.T, topic string) *kgo.Record {
 	t.Helper()
@@ -67,7 +29,8 @@ func wireCommand(t *testing.T, topic string) *kgo.Record {
 }
 
 func TestContainerConsumesCommandsDuplicateDLQAndRestart(t *testing.T) {
-	app, cfg, closeApp := commandTestApp(t)
+	cfg := testAppConfig(t, testKafkaConfig(t))
+	app, closeApp := newTestApp(t, cfg)
 	dlqCfg := cfg.Kafka
 	dlqCfg.EventsTopic = cfg.Consumer.DLQTopic
 	dlqReader := kafkatest.Reader(t, dlqCfg)
@@ -156,7 +119,7 @@ func TestConsumerUnavailableBrokerDoesNotBlockHTTP(t *testing.T) {
 	}
 	kafkaCfg := testKafkaConfig(t)
 	kafkaCfg.Brokers = []string{address}
-	app, _, _ := commandTestAppWithKafka(t, kafkaCfg)
+	app, _ := newTestApp(t, testAppConfig(t, kafkaCfg))
 	if err := app.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}

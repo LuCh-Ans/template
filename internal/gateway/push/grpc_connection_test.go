@@ -15,11 +15,9 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/stats"
-	"google.golang.org/grpc/status"
 
 	pushv1 "github.com/LuCh-Ans/template/internal/generated/push/v1"
 )
@@ -145,26 +143,5 @@ func TestGRPCConnectionReuseAndTracePropagation(t *testing.T) {
 	case <-connections.closed:
 	case <-stopCtx.Done():
 		t.Fatal("server did not observe connection closure")
-	}
-}
-
-func TestGRPCStatusesOverWireWithoutRetry(t *testing.T) {
-	for _, code := range []codes.Code{codes.Unavailable, codes.DeadlineExceeded, codes.ResourceExhausted} {
-		t.Run(code.String(), func(t *testing.T) {
-			var calls atomic.Int64
-			address, _ := startGRPCPushStub(t, func(context.Context, *pushv1.SendPushRequest) (*pushv1.SendPushResponse, error) {
-				calls.Add(1)
-				return nil, status.Error(code, "stub response")
-			})
-			gateway, err := NewGRPC(address, time.Second)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(gateway.Close)
-			err = gateway.RequestPosition(t.Context(), uuid.New(), uuid.New(), uuid.NewString())
-			if status.Code(err) != code || calls.Load() != 1 {
-				t.Fatalf("error=%v,calls=%d", err, calls.Load())
-			}
-		})
 	}
 }

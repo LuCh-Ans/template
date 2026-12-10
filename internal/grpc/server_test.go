@@ -224,3 +224,9 @@ func TestServerShutdownCancelsCallWhenBudgetEnds(t *testing.T) {
 		t.Fatal("interrupted call succeeded")
 	}
 }
+
+func TestServerRejectsMissingHandlers(t *testing.T) {
+	if _, err := grpcapi.New(grpcapi.Handlers{}, testLogger()); err == nil {
+		t.Fatal("incomplete service accepted")
+	}
+}

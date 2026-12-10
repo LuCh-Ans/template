@@ -31,7 +31,7 @@ func createWatchTrip(t *testing.T, ctx context.Context, client tripv1.TripServic
 }
 
 func TestContainerWatchBroadcastsHTTPAndGRPCPositionsThenFinishes(t *testing.T) {
-	client, server := grpcTestApp(t)
+	client, server, _ := grpcTestApp(t, testKafkaConfig(t))
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	trip := createWatchTrip(t, ctx, client)
@@ -124,7 +124,7 @@ func TestContainerWatchBroadcastsHTTPAndGRPCPositionsThenFinishes(t *testing.T) 
 }
 
 func TestContainerShutdownClosesOpenWatch(t *testing.T) {
-	client, _, app := grpcTestAppWithContainer(t, testKafkaConfig(t))
+	client, _, app := grpcTestApp(t, testKafkaConfig(t))
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	trip := createWatchTrip(t, ctx, client)
