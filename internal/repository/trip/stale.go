@@ -10,7 +10,7 @@ import (
 	domain "github.com/LuCh-Ans/template/internal/domain/trip"
 )
 
-// Предикат status совпадает с условием частичного индекса
+// Предикат status совпадает с условием частичного индекса.
 const listStaleTripsSQL = `
 	SELECT id, driver_id, COALESCE(last_position_at, started_at) AS last_activity
 	FROM trips

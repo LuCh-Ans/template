@@ -18,17 +18,14 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// Приватный ключ для хранения данных запроса в context.Context
 type queryContextKey struct{}
 
-// Сохраняем между TraceQueryStart и TraceQueryEnd
 type queryObservation struct {
 	started    time.Time
 	operation  string
 	collection string
 }
 
-// Наша обёртка над стандартным otelpgx.Tracer
 type queryTracer struct {
 	base     *otelpgx.Tracer
 	duration metric.Float64Histogram
@@ -38,7 +35,6 @@ var _ pgx.QueryTracer = (*queryTracer)(nil)
 
 func newQueryTracer() (*queryTracer, error) {
 	duration, err := otel.Meter("trip-service/postgres").
-		// Гистограмма длительности операций
 		Float64Histogram(
 			"db.client.operation.duration",
 			metric.WithUnit("s"),
@@ -135,6 +131,7 @@ func queryOperation(sql string) string {
 }
 
 // Распознаём только формы запросов и таблицы нашего сервиса
+// Это не универсальный SQL-парсер
 func queryCollection(sql string) string {
 	fields := strings.Fields(sql)
 

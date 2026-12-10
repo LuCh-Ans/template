@@ -33,7 +33,7 @@ type requestState struct {
 }
 
 // recoverRequest is also deferred at the router boundary so recovery completes
-// before otelhttp ends the span and records the response status
+// before otelhttp ends the span and records the response status.
 func (s *requestState) recoverRequest(w http.ResponseWriter, r *http.Request) {
 	value := recover()
 	if value == nil {
@@ -55,7 +55,7 @@ func (s *requestState) recoverRequest(w http.ResponseWriter, r *http.Request) {
 	s.responses.Problem(w, r, http.StatusInternalServerError, "internal_error", "Internal Server Error", "Internal server error")
 }
 
-// Wrap builds Recover → Tracing → Logging → Metrics → router
+// Wrap builds Recover → Tracing → Logging → Metrics → router.
 func Wrap(router *chi.Mux, logger *slog.Logger, responses *response.Writer) (http.Handler, error) {
 	active, err := otel.Meter("trip-service/http").Int64UpDownCounter(
 		"http.server.active_requests", metric.WithUnit("{request}"),
