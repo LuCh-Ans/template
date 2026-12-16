@@ -44,7 +44,7 @@ generate:
 
 test:
 	@mkdir -p bin
-	go test -race -coverprofile=bin/coverage.out ./...
+	go test -race -count=2 -coverprofile=bin/coverage.out ./...
 	go tool cover -func=bin/coverage.out
 
 test-integration:
