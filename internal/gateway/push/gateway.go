@@ -41,6 +41,7 @@ func New(baseURL string, timeout time.Duration) (*Gateway, error) {
 	if timeout <= 0 {
 		return nil, fmt.Errorf("push timeout must be positive, got %s", timeout)
 	}
+	// управляет пулом соединений и таймаутами на уровне TCP, TLS и HTTP
 	transport := &http.Transport{
 		Proxy:             http.ProxyFromEnvironment,
 		DialContext:       (&net.Dialer{Timeout: timeout, KeepAlive: timeout}).DialContext,
@@ -51,7 +52,7 @@ func New(baseURL string, timeout time.Duration) (*Gateway, error) {
 		endpoint: endpoint.JoinPath("api/v1/push").String(),
 		client: &http.Client{
 			Transport: transport, Timeout: timeout,
-			// Редирект — тоже ответ сервера; повторный запрос здесь не отправляем.
+			// Редирект — тоже ответ сервера; повторный запрос здесь не отправляем
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		tracer: otel.Tracer("trip-service/push"),
@@ -92,8 +93,8 @@ func (g *Gateway) RequestPosition(ctx context.Context, tripID, driverID uuid.UUI
 	}
 	span.SetAttributes(attribute.Int("http.response.status_code", resp.StatusCode))
 	defer func() {
-		// Ограниченно дочитываем ответ для переиспользования соединения.
-		// При ошибке HTTP сохраняем её код, независимо от ошибок чтения тела.
+		// Ограниченно дочитываем ответ для переиспользования соединения
+		// При ошибке HTTP сохраняем её код, независимо от ошибок чтения тела
 		_, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseDrain))
 		closeErr := resp.Body.Close()
 		if err == nil && readErr != nil {
@@ -109,5 +110,5 @@ func (g *Gateway) RequestPosition(ctx context.Context, tripID, driverID uuid.UUI
 	return nil
 }
 
-// Close вызывается после завершения воркеров.
+// Close вызывается после завершения воркеров
 func (g *Gateway) Close() { g.client.CloseIdleConnections() }

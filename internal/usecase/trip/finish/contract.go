@@ -30,3 +30,12 @@ type txManager interface {
 type tripMetrics interface {
 	TripCompleted(ctx context.Context)
 }
+
+type completedEventPublisher interface {
+	PublishTripCompleted(context.Context, domain.TripCompletedEvent) error
+}
+
+type positionStreams interface {
+	Acquire(context.Context, uuid.UUID) (func(), error)
+	FinishTrip(uuid.UUID)
+}

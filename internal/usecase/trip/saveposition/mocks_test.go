@@ -195,3 +195,54 @@ func (mr *MockpositionMetricsMockRecorder) PositionSaved(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PositionSaved", reflect.TypeOf((*MockpositionMetrics)(nil).PositionSaved), ctx)
 }
+
+// MockpositionStreams is a mock of positionStreams interface.
+type MockpositionStreams struct {
+	ctrl     *gomock.Controller
+	recorder *MockpositionStreamsMockRecorder
+	isgomock struct{}
+}
+
+// MockpositionStreamsMockRecorder is the mock recorder for MockpositionStreams.
+type MockpositionStreamsMockRecorder struct {
+	mock *MockpositionStreams
+}
+
+// NewMockpositionStreams creates a new mock instance.
+func NewMockpositionStreams(ctrl *gomock.Controller) *MockpositionStreams {
+	mock := &MockpositionStreams{ctrl: ctrl}
+	mock.recorder = &MockpositionStreamsMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockpositionStreams) EXPECT() *MockpositionStreamsMockRecorder {
+	return m.recorder
+}
+
+// Acquire mocks base method.
+func (m *MockpositionStreams) Acquire(arg0 context.Context, arg1 uuid.UUID) (func(), error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Acquire", arg0, arg1)
+	ret0, _ := ret[0].(func())
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Acquire indicates an expected call of Acquire.
+func (mr *MockpositionStreamsMockRecorder) Acquire(arg0, arg1 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Acquire", reflect.TypeOf((*MockpositionStreams)(nil).Acquire), arg0, arg1)
+}
+
+// Publish mocks base method.
+func (m *MockpositionStreams) Publish(arg0 trip.Position) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "Publish", arg0)
+}
+
+// Publish indicates an expected call of Publish.
+func (mr *MockpositionStreamsMockRecorder) Publish(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Publish", reflect.TypeOf((*MockpositionStreams)(nil).Publish), arg0)
+}

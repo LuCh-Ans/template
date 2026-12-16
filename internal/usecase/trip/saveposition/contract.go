@@ -28,3 +28,8 @@ type positionMetrics interface {
 	PositionSaved(ctx context.Context)
 	PositionRequestCancelled(ctx context.Context)
 }
+
+type positionStreams interface {
+	Acquire(context.Context, uuid.UUID) (func(), error)
+	Publish(domain.Position)
+}

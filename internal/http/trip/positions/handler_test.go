@@ -144,7 +144,7 @@ func TestListPositions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			handler, _, lister := newHandler(t)
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/trips/"+id.String()+"/positions", nil)
-			lister.EXPECT().ListPositions(req.Context(), id).Return(tt.points, nil)
+			lister.EXPECT().ListPositions(req.Context(), id, domain.PositionFilter{}).Return(tt.points, nil)
 			recorder := httptest.NewRecorder()
 			handler.List(recorder, req, id)
 			if recorder.Code != http.StatusOK || recorder.Header().Get("Content-Type") != "application/json" {
@@ -183,7 +183,7 @@ func TestListPositionsErrors(t *testing.T) {
 			handler, _, lister := newHandler(t)
 			id := uuid.New()
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/trips/"+id.String()+"/positions", nil)
-			lister.EXPECT().ListPositions(req.Context(), id).Return(nil, tt.err)
+			lister.EXPECT().ListPositions(req.Context(), id, domain.PositionFilter{}).Return(nil, tt.err)
 			recorder := httptest.NewRecorder()
 			handler.List(recorder, req, id)
 			assertProblem(t, recorder, req.URL.Path, tt.status, tt.code)

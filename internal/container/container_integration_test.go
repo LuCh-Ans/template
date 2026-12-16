@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -19,9 +20,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"go.uber.org/goleak"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/LuCh-Ans/template/internal/config"
 	domain "github.com/LuCh-Ans/template/internal/domain/trip"
+	tripv1 "github.com/LuCh-Ans/template/internal/generated/trip/v1"
 	"github.com/LuCh-Ans/template/internal/infra/postgres/transaction"
 	triprepo "github.com/LuCh-Ans/template/internal/repository/trip"
 )
@@ -120,11 +125,14 @@ func TestContainerPositionsPipelineAndShutdown(t *testing.T) {
 	}))
 	t.Cleanup(pushServer.Close)
 	cfg := config.Config{
-		HTTP:            config.HTTPConfig{Addr: "127.0.0.1:0", ReadTimeout: time.Second, ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second},
+		WatchPositions:  config.WatchPositionsConfig{BufferSize: 16, SendTimeout: time.Second},
+		Consumer:        testConsumerConfig(t),
+		Kafka:           testKafkaConfig(t),
+		HTTP:            config.HTTPConfig{Addr: testListenAddress, ReadTimeout: time.Second, ReadHeaderTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second},
 		DB:              config.DBConfig{URL: database, MaxConns: 4, ConnectTimeout: time.Second, QueryTimeout: time.Second, MaxConnLifetime: time.Hour},
-		Telemetry:       config.TelemetryConfig{ServiceName: "trip-service", ServiceVersion: "test", Endpoint: collector.URL, Protocol: "http/protobuf", ExportTimeout: time.Second, BatchTimeout: time.Second},
+		Telemetry:       config.TelemetryConfig{ServiceName: testServiceName, ServiceVersion: testServiceVersion, Endpoint: collector.URL, Protocol: testOTelProtocol, ExportTimeout: time.Second, BatchTimeout: time.Second},
 		Positions:       config.PositionsConfig{Workers: 1, QueueSize: 4, ScanBatchSize: 100, CheckInterval: 10 * time.Millisecond, StaleAfter: time.Hour},
-		Push:            config.PushConfig{HTTPURL: pushServer.URL, RequestTimeout: 5 * time.Second},
+		Push:            config.PushConfig{Transport: config.PushTransportHTTP, HTTPURL: pushServer.URL, RequestTimeout: 5 * time.Second},
 		ShutdownTimeout: 5 * time.Second, IdempotencyTTL: time.Hour,
 	}
 	app, err := New(t.Context(), cfg)
@@ -194,6 +202,7 @@ func TestContainerPositionsPipelineAndShutdown(t *testing.T) {
 	if err != nil || stored.LastPositionAt == nil {
 		t.Fatalf("position not saved: %v", err)
 	}
+	assertGRPCTrip(t, app, stored)
 	flushTelemetry := app.shutdownTelemetry
 	app.shutdownTelemetry = func(ctx context.Context) error {
 		if !accepted.Load() {
@@ -214,5 +223,41 @@ func TestContainerPositionsPipelineAndShutdown(t *testing.T) {
 	}
 	if closeErr != nil || app.pool.Stat().TotalConns() != 0 {
 		t.Fatalf("close error=%v, connections=%d", closeErr, app.pool.Stat().TotalConns())
+	}
+}
+
+func assertGRPCTrip(t *testing.T, app *Container, want domain.Trip) {
+	t.Helper()
+	listener := bufconn.Listen(1 << 20)
+	done := make(chan error, 1)
+	go func() { done <- app.GRPCServer.Serve(listener) }()
+	conn, err := grpc.NewClient("passthrough:///container-test",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		if err := app.GRPCServer.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	got, err := tripv1.NewTripServiceClient(conn).GetTrip(ctx, &tripv1.GetTripRequest{TripId: want.ID.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Id != want.ID.String() || got.UserId != want.UserID.String() || got.DriverId != want.DriverID.String() || got.Price != want.Price || got.Status != tripv1.TripStatus_TRIP_STATUS_ACTIVE || !got.LastPositionAt.AsTime().Equal(*want.LastPositionAt) {
+		t.Fatalf("gRPC trip=%v, want %+v", got, want)
 	}
 }

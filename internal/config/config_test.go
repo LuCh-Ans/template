@@ -44,10 +44,22 @@ func TestTelemetryTiming(t *testing.T) {
 
 func setRequiredEnv(t *testing.T) {
 	t.Helper()
+	t.Setenv("WATCH_POSITION_BUFFER_SIZE", "")
+	t.Setenv("WATCH_POSITION_SEND_TIMEOUT", "")
 	t.Setenv("HTTP_ADDR", ":8080")
+	t.Setenv("GRPC_ADDR", ":9091")
 	t.Setenv("DATABASE_URL", "postgres://localhost/test")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
 	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+	for _, key := range []string{"TRIP_COMMANDS_TOPIC", "TRIP_COMMANDS_DLQ_TOPIC", "CONSUMER_GROUP", "CONSUMER_WORKERS", "CONSUMER_BATCH_SIZE", "CONSUMER_PROCESSING_TIMEOUT", "CONSUMER_COMMIT_TIMEOUT", "CONSUMER_LAG_INTERVAL"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("KAFKA_LOOPBACK_HOST", "")
+	t.Setenv(testBrokersKey, testKafkaBrokers)
+	t.Setenv(testTopicKey, "trip.events.v1")
+	t.Setenv("KAFKA_PUBLISH_TIMEOUT", "2s")
+	t.Setenv("PUSH_TRANSPORT", config.PushTransportHTTP)
+	t.Setenv("PUSH_GRPC_ADDR", "")
 	t.Setenv("PUSH_HTTP_URL", "http://localhost:8090")
 }
 
@@ -91,7 +103,7 @@ func TestPositionConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantPositions := config.PositionsConfig{CheckInterval: 5 * time.Second, StaleAfter: 10 * time.Second, Workers: 2, QueueSize: 8, ScanBatchSize: 25}
-		wantPush := config.PushConfig{HTTPURL: "https://push.example", RequestTimeout: 250 * time.Millisecond}
+		wantPush := config.PushConfig{Transport: config.PushTransportHTTP, HTTPURL: "https://push.example", RequestTimeout: 250 * time.Millisecond}
 		if cfg.Positions != wantPositions || cfg.Push != wantPush {
 			t.Fatalf("unexpected overrides: %+v, %+v", cfg.Positions, cfg.Push)
 		}
@@ -115,6 +127,38 @@ func TestPositionConfig(t *testing.T) {
 			t.Setenv(tc.key, tc.value)
 			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), tc.key) {
 				t.Fatalf("error = %v, want %s", err, tc.key)
+			}
+		})
+	}
+}
+
+func TestGRPCConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		addr    string
+		wantErr bool
+	}{
+		{name: "configured", addr: ":9091"},
+		{name: "custom address", addr: "127.0.0.1:19091"},
+		{name: "missing address", addr: "", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("GRPC_ADDR", tc.addr)
+
+			cfg, err := config.Load()
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "GRPC_ADDR") {
+					t.Fatalf("error = %v, want GRPC_ADDR error", err)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.GRPC.Addr != tc.addr {
+				t.Fatalf("GRPC address = %q, want %q", cfg.GRPC.Addr, tc.addr)
 			}
 		})
 	}
